@@ -3,6 +3,15 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 9dad84294d29 — 2026-12-11
+
+**Commit:** `9dad842`
+
+**Delivered:**
+- US-003: Merge records and claims into one unified timeline with provenance tags
+- US-008: Train and apply the boosted-tree model server-side
+- US-027: Enforce checkable sign-in and session security outcomes
+
 ## 1caf399056f1 — 2026-12-11
 
 **Commit:** `1caf399`
