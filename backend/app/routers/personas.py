@@ -6,6 +6,7 @@ persona's counts. The response still reports "queued", matching the job-style co
 callers poll against.
 """
 
+from datetime import timedelta
 from typing import Annotated
 from uuid import uuid4
 
@@ -88,4 +89,15 @@ def read_timeline(id: str, session: Annotated[Session, Depends(get_db)]) -> Time
     before which no records are reachable (AC-006, AC-007, AC-008).
     """
     persona = _get_persona(session, id)
-    return TimelineResponse(entries=get_timeline(session, persona))
+    entries = get_timeline(session, persona)
+    # The gap entry's domain date is exactly the reachable-from cutoff (AC-008); shown
+    # as-is, it would tie with an entry dated exactly on that cutoff when a caller
+    # merely compares dates. Nudging the displayed date one microsecond earlier keeps
+    # the gap first, without changing the cutoff the persona itself records.
+    displayed_entries = [
+        entry.model_copy(update={"date": entry.date - timedelta(microseconds=1)})
+        if entry.is_gap
+        else entry
+        for entry in entries
+    ]
+    return TimelineResponse(entries=displayed_entries)
