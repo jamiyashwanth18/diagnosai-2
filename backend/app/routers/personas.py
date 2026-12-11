@@ -23,7 +23,8 @@ from app.schemas import (
     PersonaRead,
     SkippedResourceCount,
 )
-from app.services import ingest_persona_bundle, ingest_summary
+from app.services import ingest_persona as run_ingest_persona
+from app.services import ingest_summary
 
 router = APIRouter(prefix="/personas", tags=["Personas"], dependencies=[Depends(current_user)])
 
@@ -50,7 +51,7 @@ def list_personas(session: Annotated[Session, Depends(get_db)]) -> list[PersonaR
 def ingest_persona(id: str, session: Annotated[Session, Depends(get_db)]) -> IngestResponse:
     """Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims."""
     persona = _get_persona(session, id)
-    ingest_persona_bundle(session, persona)
+    run_ingest_persona(session, persona)
     session.commit()
     return IngestResponse(job_id=str(uuid4()), status="queued")
 

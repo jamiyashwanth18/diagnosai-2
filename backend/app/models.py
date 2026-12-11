@@ -28,6 +28,8 @@ class Persona(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True, nullable=False)
     # Set only for a persona with a FHIR bundle to ingest; the others are null.
     bundle_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The supplied synthetic claims file for this persona (AC-004), if it has one.
+    claims_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
     ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Unsupported FHIR resource type -> how many entries of it the last ingest skipped.
     skipped_resource_counts: Mapped[dict[str, int]] = mapped_column(

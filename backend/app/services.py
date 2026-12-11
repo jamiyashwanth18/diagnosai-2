@@ -3,6 +3,7 @@ pipeline, and the business logic behind invite redemption, persona picks and the
 persona-pick screen's listing.
 """
 
+import csv
 import json
 import os
 import secrets
@@ -90,9 +91,18 @@ SUPPORTED_RESOURCE_TYPES: dict[str, str] = {
     "DocumentReference": "ClinicalNote",
 }
 
-# Entries parsed from the persona's own supplied bundle, as opposed to a claims feed
-# (a later story). This story only ever produces "record" entries.
+# Entries parsed from the persona's own supplied bundle, as opposed to a claims feed.
 RECORD_SOURCE = "record"
+
+# Where the supplied synthetic claims files live, one CSV per persona (AC-004).
+CLAIMS_DIR = Path(__file__).resolve().parent / "data" / "claims"
+
+# Entries parsed from the persona's supplied claims file.
+CLAIM_SOURCE = "claim"
+
+# The resource-type label every stored claim line is grouped under, and the label a
+# malformed claim line (missing its diagnosis code or date) is skipped under.
+CLAIM_RESOURCE_TYPE = "Claim"
 
 
 def load_bundle(bundle_file: str) -> dict:
@@ -101,8 +111,14 @@ def load_bundle(bundle_file: str) -> dict:
         return json.load(f)
 
 
-def ingest_persona_bundle(session: Session, persona: Persona) -> None:
-    """Parse the persona's FHIR bundle, store every supported resource and record the
+def load_claims(claims_file: str) -> list[dict[str, str]]:
+    """The persona's supplied claims file, parsed from its CSV rows."""
+    with (CLAIMS_DIR / claims_file).open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def _parse_bundle(session: Session, persona: Persona) -> dict[str, int]:
+    """Store every supported resource of the persona's FHIR bundle and return the
     unsupported ones as skipped (AC-002), without aborting the load. Every stored
     resource is marked synthetic (NFR-008), whatever its own data says.
     """
@@ -125,6 +141,54 @@ def ingest_persona_bundle(session: Session, persona: Persona) -> None:
                 data=resource,
             )
         )
+    return skipped
+
+
+def _parse_claims(session: Session, persona: Persona) -> dict[str, int]:
+    """Store every well-formed claim line of the persona's claims file, with its date,
+    ICD-10 code and coded description (AC-004). A line missing its date or code is
+    skipped rather than stored, and reported under CLAIM_RESOURCE_TYPE, without
+    aborting the load.
+    """
+    skipped: dict[str, int] = {}
+    for row in load_claims(persona.claims_file):
+        date = (row.get("date") or "").strip()
+        code = (row.get("code") or "").strip()
+        description = (row.get("description") or "").strip()
+        if not date or not code:
+            skipped[CLAIM_RESOURCE_TYPE] = skipped.get(CLAIM_RESOURCE_TYPE, 0) + 1
+            continue
+        session.add(
+            FhirResource(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                resource_type=CLAIM_RESOURCE_TYPE,
+                source=CLAIM_SOURCE,
+                synthetic=True,
+                data={"date": date, "code": code, "description": description},
+            )
+        )
+    return skipped
+
+
+def ingest_persona_bundle(session: Session, persona: Persona) -> None:
+    """Parse the persona's FHIR bundle alone and record the confirmed counts."""
+    skipped = _parse_bundle(session, persona)
+    persona.skipped_resource_counts = skipped
+    persona.ingested_at = datetime.now(UTC)
+    session.flush()
+
+
+def ingest_persona(session: Session, persona: Persona) -> None:
+    """Parse the persona's supplied FHIR bundle and its supplied claims file (AC-004),
+    store every valid entry from each, and record the confirmed, merged skip counts.
+    """
+    skipped: dict[str, int] = {}
+    if persona.bundle_file:
+        skipped.update(_parse_bundle(session, persona))
+    if persona.claims_file:
+        for resource_type, count in _parse_claims(session, persona).items():
+            skipped[resource_type] = skipped.get(resource_type, 0) + count
     persona.skipped_resource_counts = skipped
     persona.ingested_at = datetime.now(UTC)
     session.flush()
