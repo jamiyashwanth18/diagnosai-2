@@ -19,5 +19,13 @@ pytest-cov>=5.0
 ruff>=0.6
 
 # BEGIN QUORQ ARCHITECTURE PACKAGES
-redis>=5.0
+anthropic
+boto3
+fhir.resources
+pandas
+passlib[bcrypt]
+qrcode[pil]
+rq
+scikit-learn
+xgboost>=2.0
 # END QUORQ ARCHITECTURE PACKAGES
