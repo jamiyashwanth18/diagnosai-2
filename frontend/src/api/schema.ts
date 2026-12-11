@@ -55,6 +55,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout
+         * @description Revoke the current session token so protected views cannot be reached again.
+         */
+        post: operations["logout_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/personas": {
         parameters: {
             query?: never;
@@ -110,6 +130,48 @@ export interface paths {
         get: operations["get_ingest_summary_personas__id__ingest_summary_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/personas/{id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Timeline
+         * @description The persona's records, claims and intake answers merged into one date-ordered
+         *     timeline, each entry tagged by provenance, with a visible gap marking the point
+         *     before which no records are reachable (AC-006, AC-007, AC-008).
+         */
+        get: operations["read_timeline_personas__id__timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/model/train": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Train Model
+         * @description Train a boosted-tree model server-side on the supplied labeled synthetic cohort.
+         */
+        post: operations["train_model_model_train_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -195,6 +257,14 @@ export interface components {
             token: string;
         };
         /**
+         * LogoutResponse
+         * @description What POST /auth/logout returns once the current session's token is revoked.
+         */
+        LogoutResponse: {
+            /** Revoked */
+            revoked: boolean;
+        };
+        /**
          * PersonaId
          * @description The synthetic demo personas the persona-pick screen offers.
          * @enum {string}
@@ -215,6 +285,12 @@ export interface components {
          * @enum {string}
          */
         PersonaRole: "patient" | "clinician";
+        /**
+         * ProvenanceTag
+         * @description The one provenance tag every timeline entry carries (AC-006).
+         * @enum {string}
+         */
+        ProvenanceTag: "Record" | "Insurance claim" | "You told us";
         /**
          * RedeemRequest
          * @description Either an invite token (clinician-issued link) or a persona pick (role required).
@@ -246,6 +322,51 @@ export interface components {
             resourceType: string;
             /** Count */
             count: number;
+        };
+        /**
+         * TimelineEntry
+         * @description One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the
+         *     visible gap marking the point before which no records are reachable (AC-008).
+         */
+        TimelineEntry: {
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            /** Description */
+            description: string;
+            provenance: components["schemas"]["ProvenanceTag"];
+            /**
+             * Isgap
+             * @default false
+             */
+            isGap: boolean;
+        };
+        /** TimelineResponse */
+        TimelineResponse: {
+            /** Entries */
+            entries: components["schemas"]["TimelineEntry"][];
+        };
+        /**
+         * TrainModelRequest
+         * @description POST /model/train: the labeled synthetic cohort version to train on.
+         */
+        TrainModelRequest: {
+            /** Datasetversion */
+            datasetVersion: string;
+        };
+        /**
+         * TrainModelResponse
+         * @description What POST /model/train returns once the boosted-tree artifact is trained.
+         */
+        TrainModelResponse: {
+            /** Artifactid */
+            artifactId: string;
+            /** Version */
+            version: string;
+            /** Featurecount */
+            featureCount: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -358,6 +479,33 @@ export interface operations {
             };
         };
     };
+    logout_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LogoutResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_personas_personas_get: {
         parameters: {
             query?: never;
@@ -397,6 +545,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IngestResponse"];
                 };
+            };
+            /** @description No trained model is available. Run POST /model/train first. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Sign in first. */
             401: {
@@ -452,6 +607,91 @@ export interface operations {
             };
             /** @description Persona not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_timeline_personas__id__timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    train_model_model_train_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainModelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainModelResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

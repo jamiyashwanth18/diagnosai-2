@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, LargeBinary, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -38,6 +38,11 @@ class Persona(Base):
     cohort_code: Mapped[str] = mapped_column(String(100), nullable=False)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # The point before which no records are reachable for this persona (AC-008). Null
+    # means the persona's whole history is reachable, so the timeline carries no gap.
+    records_reachable_from: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     resources: Mapped[list["FhirResource"]] = relationship(
         back_populates="persona", cascade="all, delete-orphan"
@@ -69,6 +74,9 @@ class Session(Base):
     role: Mapped[str] = mapped_column(String(50), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Set once the session is ended by sign-out (AC-061); a revoked session is refused
+    # exactly like an expired one.
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class FhirResource(Base):
@@ -86,3 +94,36 @@ class FhirResource(Base):
     data: Mapped[dict] = mapped_column(JSON, nullable=False)
 
     persona: Mapped["Persona"] = relationship(back_populates="resources")
+
+
+class ModelArtifact(Base):
+    """A boosted-tree model trained server-side on the labeled synthetic cohort
+    (AC-018). `artifact_blob` is the serialized (joblib) trained estimator; the most
+    recently trained artifact is the one scoring uses (AC-019).
+    """
+
+    __tablename__ = "model_artifacts"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    # The dataset version trained on, echoed back as the artifact's version (dataset v0.1).
+    version: Mapped[str] = mapped_column(String(50), nullable=False)
+    dataset_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    feature_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    artifact_blob: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    trained_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class RiskResult(Base):
+    """The model's score for one persona's ingested data (AC-019), produced by the
+    most recently trained model artifact and feeding into the combined risk tier.
+    """
+
+    __tablename__ = "risk_results"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    model_artifact_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("model_artifacts.id"), nullable=False
+    )
+    model_score: Mapped[float] = mapped_column(Float, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

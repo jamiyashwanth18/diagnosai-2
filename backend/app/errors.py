@@ -24,3 +24,10 @@ INVITE_INVALID = ApiError(
     status.HTTP_400_BAD_REQUEST,
     "This invite link is invalid, expired or has already been used.",
 )
+
+# POST /personas/{id}/ingest: scoring requires a trained model artifact that does not
+# exist yet.
+MODEL_NOT_TRAINED = ApiError(
+    status.HTTP_400_BAD_REQUEST,
+    "No trained model is available. Run POST /model/train first.",
+)

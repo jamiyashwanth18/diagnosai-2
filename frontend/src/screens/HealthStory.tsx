@@ -6,11 +6,16 @@ import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { api } from "@/api/client";
 import { DataForm } from "@/blocks";
+
+// The demo persona this screen tells the story of; the app has no per-user routing yet,
+// so every visit to Your Health Story is this synthetic patient's timeline.
+const TIMELINE_PERSONA_ID = "synth-hero-04";
 
 const { Button, Input, Label, Checkbox, Badge, Avatar, Separator, Tabs, Empty } = UI;
 
-const { Search, Check, X, ChevronRight, ChevronDown, CheckCircle } = Icons;
+const { Search, Check, X, CheckCircle } = Icons;
 
 // Your Health Story - patient view: merged provenance-tagged timeline, visit prep, post-visit update, sharing.
 const INK = "#46412f";
@@ -23,67 +28,6 @@ const PERSONA = {
   note: "synthetic demo record · synth-hero-04",
   synced: "9 Dec 2026, 7:12am",
 };
-
-const ENTRIES = [
-  {
-    id: "t-118",
-    date: "2026-11-18",
-    prov: "You told us",
-    text: "Morning stiffness lasts about 70 minutes before you can move freely.",
-    src: "From your symptom questions, answered 18 Nov 2026",
-  },
-  {
-    id: "t-117",
-    date: "2026-11-18",
-    prov: "You told us",
-    text: "Naproxen settles the pain within a day, and it creeps back when you stop taking it.",
-    src: "From your symptom questions, answered 18 Nov 2026",
-  },
-  {
-    id: "t-104",
-    date: "2026-10-02",
-    prov: "Record",
-    text: "Physical therapy evaluation for the lower back. The note mentions pain switching from one side to the other.",
-    src: "Cardinal Family Medicine · clinical note",
-  },
-  {
-    id: "t-096",
-    date: "2026-08-14",
-    prov: "Insurance claim",
-    text: "Office visit billed as low back pain (M54.50). Your fourth back visit in 18 months.",
-    src: "Claim line 8842-19 · paid 2 Sep 2026",
-  },
-  {
-    id: "t-081",
-    date: "2026-05-27",
-    prov: "Record",
-    text: "MRI of the lower back joints. The report describes swelling in the bone on both sides.",
-    src: "Rolesville Imaging · diagnostic report",
-  },
-  {
-    id: "t-070",
-    date: "2026-03-09",
-    prov: "Insurance claim",
-    text: "Pharmacy fill: naproxen 500 mg, 60 tablets.",
-    src: "Claim line 7310-02 · filled at Rolesville Pharmacy",
-  },
-  {
-    id: "t-052",
-    date: "2025-11-21",
-    prov: "Record",
-    text: "Eye clinic visit for a red, painful left eye, treated with steroid drops for two weeks.",
-    src: "Lakeview Eye Associates · encounter and medication",
-  },
-  {
-    id: "t-011",
-    date: "2021-03-16",
-    prov: "Insurance claim",
-    text: "Urgent care visit for a back strain after moving house.",
-    src: "Claim line 2204-77 · Asheville Urgent Care",
-  },
-];
-
-const GAP_AFTER = "t-052";
 
 const PROV = {
   Record: { label: "record", bg: tint(0.11) },
@@ -150,8 +94,8 @@ const QR_CELLS = (() => {
 
 const fmt = (iso) => {
   const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  const [y, mo, d] = iso.split("-");
-  return Number(d) + " " + m[Number(mo) - 1] + " " + y;
+  const d = new Date(iso);
+  return d.getUTCDate() + " " + m[d.getUTCMonth()] + " " + d.getUTCFullYear();
 };
 
 export default function Screen() {
@@ -159,23 +103,43 @@ export default function Screen() {
   const [tab, setTab] = React.useState("story");
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState("all");
-  const [open, setOpen] = React.useState(null);
-  const [ready, setReady] = React.useState(false);
   const [recs, setRecs] = React.useState("partial");
   const [shareOpen, setShareOpen] = React.useState(false);
   const [share, setShare] = React.useState("idle");
   const [copied, setCopied] = React.useState(false);
   const [questions, setQuestions] = React.useState(SEED_QUESTIONS);
+  const [timeline, setTimeline] = React.useState(null);
+  const [timelineError, setTimelineError] = React.useState(false);
   const timers = React.useRef([]);
   const panelRef = React.useRef(null);
 
-  React.useEffect(() => {
-    const t = setTimeout(() => setReady(true), 600);
+  const loadTimeline = React.useCallback(() => {
+    let cancelled = false;
+    setTimelineError(false);
+    setTimeline(null);
+    (async () => {
+      const { data, error } = await api.GET("/personas/{id}/timeline", {
+        params: { path: { id: TIMELINE_PERSONA_ID } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setTimelineError(true);
+        return;
+      }
+      setTimeline(data.entries);
+    })();
     return () => {
-      clearTimeout(t);
-      timers.current.forEach(clearTimeout);
+      cancelled = true;
     };
   }, []);
+
+  React.useEffect(() => {
+    const cancel = loadTimeline();
+    return () => {
+      cancel();
+      timers.current.forEach(clearTimeout);
+    };
+  }, [loadTimeline]);
 
   React.useEffect(() => {
     if (!shareOpen) return;
@@ -206,12 +170,14 @@ export default function Screen() {
   };
 
   const q = query.trim().toLowerCase();
-  const shown = ENTRIES.filter(
+  const entries = timeline ?? [];
+  const ready = timeline !== null || timelineError;
+  const shown = entries.filter(
     (e) =>
-      (filter === "all" || e.prov === filter) &&
-      (q === "" || e.text.toLowerCase().includes(q) || e.src.toLowerCase().includes(q)),
+      e.isGap ||
+      ((filter === "all" || e.provenance === filter) &&
+        (q === "" || e.description.toLowerCase().includes(q))),
   );
-  const showGap = filter === "all" && q === "";
   const picked = questions.filter((x) => x.checked).length;
 
   const focusable =
@@ -505,7 +471,30 @@ export default function Screen() {
               </ul>
             )}
 
-            {ready && shown.length === 0 && (
+            {ready && timelineError && (
+              <Empty
+                title="we could not load your health story"
+                description="something went wrong reaching your timeline. try again in a moment."
+                action={
+                  <Button
+                    onClick={loadTimeline}
+                    className={"rounded-full px-6 py-3 text-base font-semibold " + focusable}
+                    style={{ backgroundColor: INK, color: CREAM, outlineColor: INK }}
+                  >
+                    try again
+                  </Button>
+                }
+              />
+            )}
+
+            {ready && !timelineError && entries.length === 0 && (
+              <Empty
+                title="nothing in your health story yet"
+                description="once there are records, claims or answers for you, they will appear here in date order."
+              />
+            )}
+
+            {ready && !timelineError && entries.length > 0 && shown.length === 0 && (
               <Empty
                 title="nothing in your story matches that"
                 description={
@@ -528,130 +517,69 @@ export default function Screen() {
               />
             )}
 
-            {ready && shown.length > 0 && (
+            {ready && !timelineError && shown.length > 0 && (
               <ol
                 className="relative ml-1 space-y-7 pl-7"
                 style={{ borderLeft: "2px solid " + gold(0.45) }}
               >
-                {shown.map((e) => {
-                  const isOpen = open === e.id;
-                  return (
-                    <React.Fragment key={e.id}>
-                      <li className="relative">
-                        <span
-                          className="absolute -left-[35px] top-2 h-3 w-3 rounded-full"
-                          style={{ backgroundColor: isOpen ? INK : gold(1) }}
-                          aria-hidden="true"
-                        />
-                        <button
-                          type="button"
-                          aria-expanded={isOpen}
-                          aria-controls={e.id + "-detail"}
-                          onClick={() => setOpen(isOpen ? null : e.id)}
-                          className={
-                            "w-full rounded-[22px] px-4 py-3 text-left ds-soft " + focusable
-                          }
-                          style={{
-                            backgroundColor: isOpen ? tint(0.08) : "transparent",
-                            outlineColor: INK,
-                          }}
+                {shown.map((e, i) =>
+                  e.isGap ? (
+                    <li key={"gap-" + i} className="relative">
+                      <span
+                        className="absolute -left-[37px] top-3 h-4 w-4 rounded-full"
+                        style={{
+                          backgroundColor: CREAM,
+                          boxShadow: "inset 0 0 0 2px " + tint(0.35),
+                        }}
+                        aria-hidden="true"
+                      />
+                      <div
+                        className="rounded-[22px] px-5 py-4"
+                        style={{
+                          backgroundColor: tint(0.05),
+                          border: "1px dashed " + tint(0.3),
+                        }}
+                      >
+                        <p
+                          className="text-sm font-semibold"
+                          style={{ fontVariantNumeric: "tabular-nums" }}
                         >
-                          <span className="flex flex-wrap items-center gap-3">
-                            <span
-                              className="text-sm font-semibold"
-                              style={{ fontVariantNumeric: "tabular-nums" }}
-                            >
-                              {fmt(e.date)}
-                            </span>
-                            <Badge
-                              className="rounded-full px-3 py-1 text-xs"
-                              style={{ backgroundColor: PROV[e.prov].bg, color: INK }}
-                            >
-                              {PROV[e.prov].label}
-                            </Badge>
-                          </span>
-                          <span className="mt-1 block max-w-[58ch] text-base leading-relaxed">
-                            {e.text}
-                          </span>
+                          {fmt(e.date)}
+                        </p>
+                        <p className="mt-1 max-w-[56ch] text-base leading-relaxed">
+                          {e.description}
+                        </p>
+                      </div>
+                    </li>
+                  ) : (
+                    <li key={e.date + "-" + i} className="relative">
+                      <span
+                        className="absolute -left-[35px] top-2 h-3 w-3 rounded-full"
+                        style={{ backgroundColor: gold(1) }}
+                        aria-hidden="true"
+                      />
+                      <div className="rounded-[22px] px-4 py-3" style={{ outlineColor: INK }}>
+                        <span className="flex flex-wrap items-center gap-3">
                           <span
-                            className="mt-1 flex items-center gap-1 text-sm"
-                            style={{ color: tint(0.7) }}
+                            className="text-sm font-semibold"
+                            style={{ fontVariantNumeric: "tabular-nums" }}
                           >
-                            {isOpen ? (
-                              <ChevronDown className="h-4 w-4" aria-hidden="true" />
-                            ) : (
-                              <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                            )}
-                            {isOpen ? "hide where this came from" : "where this came from"}
+                            {fmt(e.date)}
                           </span>
-                        </button>
-                        {isOpen && (
-                          <div
-                            id={e.id + "-detail"}
-                            className="ds-rise mx-4 mt-2 rounded-[20px] px-4 py-3 text-sm leading-relaxed"
-                            style={{ backgroundColor: tint(0.06) }}
+                          <Badge
+                            className="rounded-full px-3 py-1 text-xs"
+                            style={{ backgroundColor: PROV[e.provenance].bg, color: INK }}
                           >
-                            <p>{e.src}</p>
-                            <p
-                              className="mt-1"
-                              style={{ color: tint(0.75), fontVariantNumeric: "tabular-nums" }}
-                            >
-                              entry {e.id} · {PROV[e.prov].label} · {fmt(e.date)}
-                            </p>
-                          </div>
-                        )}
-                      </li>
-
-                      {showGap && e.id === GAP_AFTER && (
-                        <li className="relative">
-                          <span
-                            className="absolute -left-[37px] top-3 h-4 w-4 rounded-full"
-                            style={{
-                              backgroundColor: CREAM,
-                              boxShadow: "inset 0 0 0 2px " + tint(0.35),
-                            }}
-                            aria-hidden="true"
-                          />
-                          <div
-                            className="rounded-[22px] px-5 py-4"
-                            style={{
-                              backgroundColor: tint(0.05),
-                              border: "1px dashed " + tint(0.3),
-                            }}
-                          >
-                            <p
-                              className="text-sm font-semibold"
-                              style={{ fontVariantNumeric: "tabular-nums" }}
-                            >
-                              Mar 2021 to Nov 2025
-                            </p>
-                            <p className="mt-1 max-w-[56ch] text-base leading-relaxed">
-                              nothing from these four and a half years is reachable. your old clinic
-                              in Asheville is not connected to us, so any visits, scans or
-                              prescriptions from then are missing here. if you remember something
-                              from that time, the symptom questions are the place to tell us.
-                            </p>
-                            <Button
-                              onClick={() => navigate("intake")}
-                              className={
-                                "mt-3 rounded-full px-5 py-2 text-sm font-semibold ds-soft " +
-                                focusable
-                              }
-                              style={{
-                                backgroundColor: "transparent",
-                                color: INK,
-                                boxShadow: "inset 0 0 0 1px " + tint(0.28),
-                                outlineColor: INK,
-                              }}
-                            >
-                              tell us about those years
-                            </Button>
-                          </div>
-                        </li>
-                      )}
-                    </React.Fragment>
-                  );
-                })}
+                            {PROV[e.provenance].label}
+                          </Badge>
+                        </span>
+                        <span className="mt-1 block max-w-[58ch] text-base leading-relaxed">
+                          {e.description}
+                        </span>
+                      </div>
+                    </li>
+                  ),
+                )}
               </ol>
             )}
           </section>

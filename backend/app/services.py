@@ -4,6 +4,7 @@ persona-pick screen's listing.
 """
 
 import csv
+import io
 import json
 import os
 import secrets
@@ -11,14 +12,25 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import joblib
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from xgboost import XGBClassifier
 
-from app.errors import INVITE_INVALID
-from app.models import FhirResource, Invite, Persona
+from app.errors import INVITE_INVALID, MODEL_NOT_TRAINED
+from app.models import FhirResource, Invite, ModelArtifact, Persona, RiskResult
 from app.models import Session as SessionModel
-from app.schemas import PersonaId, PersonaRead, PersonaRole, RedeemRequest, RedeemResponse
+from app.schemas import (
+    PersonaId,
+    PersonaRead,
+    PersonaRole,
+    ProvenanceTag,
+    RedeemRequest,
+    RedeemResponse,
+    TimelineEntry,
+    TrainModelResponse,
+)
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
@@ -49,6 +61,31 @@ def _issue_session(db: Session, *, persona_id: PersonaId, role: PersonaRole) -> 
     )
     db.flush()
     return RedeemResponse(token=token, role=role, persona_id=persona_id, expires_at=expires_at)
+
+
+def get_active_session(db: Session, token: str) -> SessionModel | None:
+    """The session for this token, or None once it has expired (AC-060) or been
+    revoked by sign-out (AC-061). Either way it is treated exactly as if it had
+    never been issued: the caller must re-enter through an invite link or persona
+    pick to get a new one.
+    """
+    record = db.scalars(select(SessionModel).where(SessionModel.token == token)).first()
+    if record is None or record.revoked_at is not None or record.expires_at < datetime.now(UTC):
+        return None
+    return record
+
+
+def revoke_session(db: Session, token: str) -> bool:
+    """End the active session for this token (AC-061). True when one was revoked;
+    False when the token names no active session, so the caller never resets an
+    already-expired or already-revoked session's clock.
+    """
+    record = get_active_session(db, token)
+    if record is None:
+        return False
+    record.revoked_at = datetime.now(UTC)
+    db.flush()
+    return True
 
 
 def redeem(db: Session, body: RedeemRequest) -> RedeemResponse:
@@ -182,7 +219,11 @@ def ingest_persona_bundle(session: Session, persona: Persona) -> None:
 def ingest_persona(session: Session, persona: Persona) -> None:
     """Parse the persona's supplied FHIR bundle and its supplied claims file (AC-004),
     store every valid entry from each, and record the confirmed, merged skip counts.
+    Scoring (AC-019) requires a trained model artifact, checked before anything is
+    parsed so an ingest without one leaves no partial state behind.
     """
+    if _latest_model_artifact(session) is None:
+        raise HTTPException(*MODEL_NOT_TRAINED)
     skipped: dict[str, int] = {}
     if persona.bundle_file:
         skipped.update(_parse_bundle(session, persona))
@@ -192,6 +233,7 @@ def ingest_persona(session: Session, persona: Persona) -> None:
     persona.skipped_resource_counts = skipped
     persona.ingested_at = datetime.now(UTC)
     session.flush()
+    score_persona(session, persona)
 
 
 def ingest_summary(
@@ -215,3 +257,219 @@ def ingest_summary(
         else:
             claim_count += count
     return by_resource_type, dict(persona.skipped_resource_counts or {}), record_count, claim_count
+
+
+# The FHIR field each supported resource type's timeline date comes from. Encounter's
+# date lives one level down, inside its period.
+_RECORD_DATE_FIELDS: dict[str, str] = {
+    "Condition": "recordedDate",
+    "Observation": "effectiveDateTime",
+    "MedicationRequest": "authoredOn",
+    "Procedure": "performedDateTime",
+    "DiagnosticReport": "effectiveDateTime",
+    "DocumentReference": "date",
+}
+
+# The plain description every timeline entry shows (AC-007), by resource type. A
+# resource with a human-authored text (Condition.code.text, Observation.code.text,
+# DocumentReference.type.text) uses that; the rest get a fixed label.
+_RECORD_DESCRIPTIONS: dict[str, str] = {
+    "Encounter": "Encounter",
+    "MedicationRequest": "Medication requested",
+    "Procedure": "Procedure performed",
+    "DiagnosticReport": "Diagnostic report",
+}
+
+_TEXT_DESCRIPTION_PATHS: dict[str, tuple[str, str]] = {
+    "Condition": ("code", "text"),
+    "Observation": ("code", "text"),
+    "DocumentReference": ("type", "text"),
+}
+
+
+def _parse_date(value: str) -> datetime:
+    """A FHIR or claims-file date or datetime string, always timezone-aware."""
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _record_date(resource: dict) -> datetime | None:
+    """The record-sourced resource's timeline date, or None if it carries none."""
+    resource_type = resource.get("resourceType", "")
+    if resource_type == "Encounter":
+        value = (resource.get("period") or {}).get("start")
+    else:
+        value = resource.get(_RECORD_DATE_FIELDS.get(resource_type, ""))
+    return _parse_date(value) if value else None
+
+
+def _record_description(resource: dict) -> str:
+    """The record-sourced resource's plain description (AC-007)."""
+    resource_type = resource.get("resourceType", "Record")
+    text_path = _TEXT_DESCRIPTION_PATHS.get(resource_type)
+    if text_path is not None:
+        section, field = text_path
+        text = (resource.get(section) or {}).get(field)
+        if text:
+            return text
+    return _RECORD_DESCRIPTIONS.get(resource_type, f"{resource_type} recorded")
+
+
+def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
+    """The persona's records and claims merged into one date-ordered timeline, each
+    entry tagged by provenance (AC-006, AC-007), with a visible gap entry marking the
+    point before which no records are reachable, when the persona has one (AC-008).
+
+    Intake answers merge the same way once a persona has any (ProvenanceTag.YOU_TOLD_US);
+    none is wired up to any persona yet, so none ever contributes an entry.
+    """
+    rows = session.scalars(select(FhirResource).where(FhirResource.persona_id == persona.id)).all()
+    entries: list[TimelineEntry] = []
+    for row in rows:
+        if row.source == CLAIM_SOURCE:
+            date_value = row.data.get("date")
+            if not date_value:
+                continue
+            code = row.data.get("code", "")
+            description = row.data.get("description", "")
+            entries.append(
+                TimelineEntry(
+                    date=_parse_date(date_value),
+                    description=f"{code}: {description}" if description else code,
+                    provenance=ProvenanceTag.INSURANCE_CLAIM,
+                )
+            )
+        else:
+            date_value = _record_date(row.data)
+            if date_value is None:
+                continue
+            entries.append(
+                TimelineEntry(
+                    date=date_value,
+                    description=_record_description(row.data),
+                    provenance=ProvenanceTag.RECORD,
+                )
+            )
+    entries.sort(key=lambda entry: entry.date)
+
+    if persona.records_reachable_from is not None:
+        gap_date = persona.records_reachable_from
+        insert_at = next(
+            (i for i, entry in enumerate(entries) if entry.date >= gap_date), len(entries)
+        )
+        entries.insert(
+            insert_at,
+            TimelineEntry(
+                date=gap_date,
+                description="No records are reachable before this point.",
+                provenance=ProvenanceTag.RECORD,
+                is_gap=True,
+            ),
+        )
+    return entries
+
+
+# Where the supplied labeled synthetic cohort (dataset v0.1) lives for training.
+COHORT_FILE = Path(__file__).resolve().parent / "data" / "model_training" / "cohort-v0.1.csv"
+
+# FHIR resource label (and the claims resource type) -> the cohort's tabular feature
+# column for it. Fixed order: both training and scoring build their feature vectors in
+# this order, so an artifact trained on one always scores on the same columns.
+FEATURE_COLUMNS: dict[str, str] = {
+    "Patient": "patient_count",
+    "Encounter": "encounter_count",
+    "Condition": "condition_count",
+    "Observation": "observation_count",
+    "MedicationRequest": "medication_count",
+    "Procedure": "procedure_count",
+    "DiagnosticReport": "diagnostic_report_count",
+    "ClinicalNote": "clinical_note_count",
+    CLAIM_RESOURCE_TYPE: "claim_count",
+}
+
+
+def _load_cohort() -> tuple[list[list[float]], list[int]]:
+    """The supplied labeled synthetic cohort, as a tabular feature matrix and labels."""
+    with COHORT_FILE.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    columns = list(FEATURE_COLUMNS.values())
+    features = [[float(row[column]) for column in columns] for row in rows]
+    labels = [int(row["label"]) for row in rows]
+    return features, labels
+
+
+def train_model(session: Session, dataset_version: str) -> TrainModelResponse:
+    """Train a boosted-tree model server-side on the supplied labeled synthetic
+    cohort, using tabular features only (no GPU or deep-learning step), and persist
+    the trained artifact (AC-018).
+    """
+    features, labels = _load_cohort()
+    model = XGBClassifier(
+        n_estimators=20,
+        max_depth=3,
+        tree_method="hist",
+        eval_metric="logloss",
+        device="cpu",
+    )
+    model.fit(features, labels)
+    buffer = io.BytesIO()
+    joblib.dump(model, buffer)
+    artifact = ModelArtifact(
+        id=str(uuid4()),
+        version=dataset_version,
+        dataset_version=dataset_version,
+        feature_count=len(FEATURE_COLUMNS),
+        artifact_blob=buffer.getvalue(),
+        trained_at=datetime.now(UTC),
+    )
+    session.add(artifact)
+    session.flush()
+    return TrainModelResponse(
+        artifact_id=artifact.id, version=artifact.version, feature_count=artifact.feature_count
+    )
+
+
+def _latest_model_artifact(session: Session) -> ModelArtifact | None:
+    """The most recently trained model artifact, or None when training has never run."""
+    return session.scalars(select(ModelArtifact).order_by(ModelArtifact.trained_at.desc())).first()
+
+
+def _persona_feature_vector(session: Session, persona: Persona) -> list[float]:
+    """The persona's ingested entries, counted by resource type and ordered to match
+    the cohort's feature columns (FEATURE_COLUMNS), 0 for a resource type it has none of.
+    """
+    rows = session.execute(
+        select(FhirResource.resource_type, func.count())
+        .where(FhirResource.persona_id == persona.id)
+        .group_by(FhirResource.resource_type)
+    ).all()
+    counts = dict(rows)
+    return [float(counts.get(label, 0)) for label in FEATURE_COLUMNS]
+
+
+def score_persona(session: Session, persona: Persona) -> RiskResult:
+    """Apply the most recently trained model artifact to the persona's ingested data
+    and record the resulting score (AC-019). Raises MODEL_NOT_TRAINED when no model
+    has been trained yet.
+    """
+    artifact = _latest_model_artifact(session)
+    if artifact is None:
+        raise HTTPException(*MODEL_NOT_TRAINED)
+    model = joblib.load(io.BytesIO(artifact.artifact_blob))
+    feature_vector = _persona_feature_vector(session, persona)
+    score = float(model.predict_proba([feature_vector])[0][1])
+    result = RiskResult(
+        id=str(uuid4()),
+        persona_id=persona.id,
+        model_artifact_id=artifact.id,
+        model_score=score,
+        created_at=datetime.now(UTC),
+    )
+    session.add(result)
+    session.flush()
+    return result

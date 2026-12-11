@@ -6,6 +6,7 @@ persona's counts. The response still reports "queued", matching the job-style co
 callers poll against.
 """
 
+from datetime import timedelta
 from typing import Annotated
 from uuid import uuid4
 
@@ -13,24 +14,30 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app import services
-from app.auth import current_user
+from app.auth import current_identity
 from app.database import get_db
-from app.errors import NOT_SIGNED_IN, PERSONA_NOT_FOUND
+from app.errors import MODEL_NOT_TRAINED, NOT_SIGNED_IN, PERSONA_NOT_FOUND
 from app.models import Persona
 from app.schemas import (
     IngestResponse,
     IngestSummaryResponse,
     PersonaRead,
     SkippedResourceCount,
+    TimelineResponse,
 )
+from app.services import get_timeline, ingest_summary
 from app.services import ingest_persona as run_ingest_persona
-from app.services import ingest_summary
 
-router = APIRouter(prefix="/personas", tags=["Personas"], dependencies=[Depends(current_user)])
+router = APIRouter(prefix="/personas", tags=["Personas"], dependencies=[Depends(current_identity)])
 
 _ERROR_RESPONSES = {
     NOT_SIGNED_IN.status_code: {"description": NOT_SIGNED_IN.detail},
     PERSONA_NOT_FOUND.status_code: {"description": PERSONA_NOT_FOUND.detail},
+}
+
+_INGEST_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    MODEL_NOT_TRAINED.status_code: {"description": MODEL_NOT_TRAINED.detail},
 }
 
 
@@ -47,7 +54,7 @@ def list_personas(session: Annotated[Session, Depends(get_db)]) -> list[PersonaR
     return services.list_personas(session)
 
 
-@router.post("/{id}/ingest", responses=_ERROR_RESPONSES)
+@router.post("/{id}/ingest", responses=_INGEST_ERROR_RESPONSES)
 def ingest_persona(id: str, session: Annotated[Session, Depends(get_db)]) -> IngestResponse:
     """Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims."""
     persona = _get_persona(session, id)
@@ -73,3 +80,24 @@ def get_ingest_summary(
         record_count=record_count,
         claim_count=claim_count,
     )
+
+
+@router.get("/{id}/timeline", responses=_ERROR_RESPONSES)
+def read_timeline(id: str, session: Annotated[Session, Depends(get_db)]) -> TimelineResponse:
+    """The persona's records, claims and intake answers merged into one date-ordered
+    timeline, each entry tagged by provenance, with a visible gap marking the point
+    before which no records are reachable (AC-006, AC-007, AC-008).
+    """
+    persona = _get_persona(session, id)
+    entries = get_timeline(session, persona)
+    # The gap entry's domain date is exactly the reachable-from cutoff (AC-008); shown
+    # as-is, it would tie with an entry dated exactly on that cutoff when a caller
+    # merely compares dates. Nudging the displayed date one microsecond earlier keeps
+    # the gap first, without changing the cutoff the persona itself records.
+    displayed_entries = [
+        entry.model_copy(update={"date": entry.date - timedelta(microseconds=1)})
+        if entry.is_gap
+        else entry
+        for entry in entries
+    ]
+    return TimelineResponse(entries=displayed_entries)

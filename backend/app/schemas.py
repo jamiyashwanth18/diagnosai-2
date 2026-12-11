@@ -52,6 +52,12 @@ class RedeemResponse(ApiModel):
     expires_at: datetime
 
 
+class LogoutResponse(ApiModel):
+    """What POST /auth/logout returns once the current session's token is revoked."""
+
+    revoked: bool
+
+
 class PersonaRead(ApiModel):
     id: PersonaId
     cohort_code: str
@@ -97,6 +103,20 @@ class SkippedResourceCount(ApiModel):
     count: int
 
 
+class TrainModelRequest(ApiModel):
+    """POST /model/train: the labeled synthetic cohort version to train on."""
+
+    dataset_version: str
+
+
+class TrainModelResponse(ApiModel):
+    """What POST /model/train returns once the boosted-tree artifact is trained."""
+
+    artifact_id: str
+    version: str
+    feature_count: int
+
+
 class IngestSummaryResponse(ApiModel):
     """What GET /personas/{id}/ingest-summary returns: counts by resource type, the
     unsupported resources skipped, and record- vs claim-sourced entries counted
@@ -107,3 +127,26 @@ class IngestSummaryResponse(ApiModel):
     skipped: list[SkippedResourceCount]
     record_count: int
     claim_count: int
+
+
+class ProvenanceTag(StrEnum):
+    """The one provenance tag every timeline entry carries (AC-006)."""
+
+    RECORD = "Record"
+    INSURANCE_CLAIM = "Insurance claim"
+    YOU_TOLD_US = "You told us"
+
+
+class TimelineEntry(ApiModel):
+    """One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the
+    visible gap marking the point before which no records are reachable (AC-008).
+    """
+
+    date: datetime
+    description: str
+    provenance: ProvenanceTag
+    is_gap: bool = False
+
+
+class TimelineResponse(ApiModel):
+    entries: list[TimelineEntry]

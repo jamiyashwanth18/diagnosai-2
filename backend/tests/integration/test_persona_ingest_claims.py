@@ -44,6 +44,9 @@ def test_tc009_malformed_claim_line_is_skipped_and_excluded_from_the_confirmed_c
 ) -> None:
     persona_id = "synth-hero-05"
 
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
     ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
 
     assert ingest_response.status_code == 200, ingest_response.text
@@ -80,6 +83,9 @@ def test_tc012_record_sourced_and_claim_sourced_entries_are_counted_separately(
     auth_client: TestClient,
 ) -> None:
     persona_id = "synth-hero-03"
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
 
     ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
 
