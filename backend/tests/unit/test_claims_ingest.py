@@ -8,12 +8,16 @@ the same data the integration tests poll against.
 from sqlalchemy.orm import Session
 
 from app.models import FhirResource, Persona
-from app.services import CLAIM_RESOURCE_TYPE, ingest_persona, ingest_summary
+from app.services import CLAIM_RESOURCE_TYPE, ingest_persona, ingest_summary, train_model
 
 
 def _persona(db_session: Session, persona_id: str) -> Persona:
+    """The seeded persona, with a model trained (AC-019: ingest's scoring step
+    requires a trained model artifact before it will parse anything).
+    """
     persona = db_session.get(Persona, persona_id)
     assert persona is not None, f"migration 0003 should have seeded {persona_id}"
+    train_model(db_session, "v0.1")
     return persona
 
 

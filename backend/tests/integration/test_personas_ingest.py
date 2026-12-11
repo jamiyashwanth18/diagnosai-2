@@ -32,6 +32,9 @@ def test_tc001_ingest_a_full_synthetic_bundle_and_get_counts_by_resource_type(
 ) -> None:
     persona_id = "synth-hero-01"
 
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
     ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
 
     assert ingest_response.status_code == 200, ingest_response.text
@@ -67,6 +70,9 @@ def test_tc004_unsupported_resource_type_is_skipped_without_aborting_the_load(
     auth_client: TestClient,
 ) -> None:
     persona_id = "synth-hero-02"
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
 
     ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
 

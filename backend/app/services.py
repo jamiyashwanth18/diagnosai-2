@@ -4,6 +4,7 @@ persona-pick screen's listing.
 """
 
 import csv
+import io
 import json
 import os
 import secrets
@@ -11,14 +12,23 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+import joblib
 from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from xgboost import XGBClassifier
 
-from app.errors import INVITE_INVALID
-from app.models import FhirResource, Invite, Persona
+from app.errors import INVITE_INVALID, MODEL_NOT_TRAINED
+from app.models import FhirResource, Invite, ModelArtifact, Persona, RiskResult
 from app.models import Session as SessionModel
-from app.schemas import PersonaId, PersonaRead, PersonaRole, RedeemRequest, RedeemResponse
+from app.schemas import (
+    PersonaId,
+    PersonaRead,
+    PersonaRole,
+    RedeemRequest,
+    RedeemResponse,
+    TrainModelResponse,
+)
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
@@ -182,7 +192,11 @@ def ingest_persona_bundle(session: Session, persona: Persona) -> None:
 def ingest_persona(session: Session, persona: Persona) -> None:
     """Parse the persona's supplied FHIR bundle and its supplied claims file (AC-004),
     store every valid entry from each, and record the confirmed, merged skip counts.
+    Scoring (AC-019) requires a trained model artifact, checked before anything is
+    parsed so an ingest without one leaves no partial state behind.
     """
+    if _latest_model_artifact(session) is None:
+        raise HTTPException(*MODEL_NOT_TRAINED)
     skipped: dict[str, int] = {}
     if persona.bundle_file:
         skipped.update(_parse_bundle(session, persona))
@@ -192,6 +206,7 @@ def ingest_persona(session: Session, persona: Persona) -> None:
     persona.skipped_resource_counts = skipped
     persona.ingested_at = datetime.now(UTC)
     session.flush()
+    score_persona(session, persona)
 
 
 def ingest_summary(
@@ -215,3 +230,104 @@ def ingest_summary(
         else:
             claim_count += count
     return by_resource_type, dict(persona.skipped_resource_counts or {}), record_count, claim_count
+
+
+# Where the supplied labeled synthetic cohort (dataset v0.1) lives for training.
+COHORT_FILE = Path(__file__).resolve().parent / "data" / "model_training" / "cohort-v0.1.csv"
+
+# FHIR resource label (and the claims resource type) -> the cohort's tabular feature
+# column for it. Fixed order: both training and scoring build their feature vectors in
+# this order, so an artifact trained on one always scores on the same columns.
+FEATURE_COLUMNS: dict[str, str] = {
+    "Patient": "patient_count",
+    "Encounter": "encounter_count",
+    "Condition": "condition_count",
+    "Observation": "observation_count",
+    "MedicationRequest": "medication_count",
+    "Procedure": "procedure_count",
+    "DiagnosticReport": "diagnostic_report_count",
+    "ClinicalNote": "clinical_note_count",
+    CLAIM_RESOURCE_TYPE: "claim_count",
+}
+
+
+def _load_cohort() -> tuple[list[list[float]], list[int]]:
+    """The supplied labeled synthetic cohort, as a tabular feature matrix and labels."""
+    with COHORT_FILE.open(newline="") as f:
+        rows = list(csv.DictReader(f))
+    columns = list(FEATURE_COLUMNS.values())
+    features = [[float(row[column]) for column in columns] for row in rows]
+    labels = [int(row["label"]) for row in rows]
+    return features, labels
+
+
+def train_model(session: Session, dataset_version: str) -> TrainModelResponse:
+    """Train a boosted-tree model server-side on the supplied labeled synthetic
+    cohort, using tabular features only (no GPU or deep-learning step), and persist
+    the trained artifact (AC-018).
+    """
+    features, labels = _load_cohort()
+    model = XGBClassifier(
+        n_estimators=20,
+        max_depth=3,
+        tree_method="hist",
+        eval_metric="logloss",
+        device="cpu",
+    )
+    model.fit(features, labels)
+    buffer = io.BytesIO()
+    joblib.dump(model, buffer)
+    artifact = ModelArtifact(
+        id=str(uuid4()),
+        version=dataset_version,
+        dataset_version=dataset_version,
+        feature_count=len(FEATURE_COLUMNS),
+        artifact_blob=buffer.getvalue(),
+        trained_at=datetime.now(UTC),
+    )
+    session.add(artifact)
+    session.flush()
+    return TrainModelResponse(
+        artifact_id=artifact.id, version=artifact.version, feature_count=artifact.feature_count
+    )
+
+
+def _latest_model_artifact(session: Session) -> ModelArtifact | None:
+    """The most recently trained model artifact, or None when training has never run."""
+    return session.scalars(select(ModelArtifact).order_by(ModelArtifact.trained_at.desc())).first()
+
+
+def _persona_feature_vector(session: Session, persona: Persona) -> list[float]:
+    """The persona's ingested entries, counted by resource type and ordered to match
+    the cohort's feature columns (FEATURE_COLUMNS), 0 for a resource type it has none of.
+    """
+    rows = session.execute(
+        select(FhirResource.resource_type, func.count())
+        .where(FhirResource.persona_id == persona.id)
+        .group_by(FhirResource.resource_type)
+    ).all()
+    counts = dict(rows)
+    return [float(counts.get(label, 0)) for label in FEATURE_COLUMNS]
+
+
+def score_persona(session: Session, persona: Persona) -> RiskResult:
+    """Apply the most recently trained model artifact to the persona's ingested data
+    and record the resulting score (AC-019). Raises MODEL_NOT_TRAINED when no model
+    has been trained yet.
+    """
+    artifact = _latest_model_artifact(session)
+    if artifact is None:
+        raise HTTPException(*MODEL_NOT_TRAINED)
+    model = joblib.load(io.BytesIO(artifact.artifact_blob))
+    feature_vector = _persona_feature_vector(session, persona)
+    score = float(model.predict_proba([feature_vector])[0][1])
+    result = RiskResult(
+        id=str(uuid4()),
+        persona_id=persona.id,
+        model_artifact_id=artifact.id,
+        model_score=score,
+        created_at=datetime.now(UTC),
+    )
+    session.add(result)
+    session.flush()
+    return result

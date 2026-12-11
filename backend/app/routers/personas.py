@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app import services
 from app.auth import current_user
 from app.database import get_db
-from app.errors import NOT_SIGNED_IN, PERSONA_NOT_FOUND
+from app.errors import MODEL_NOT_TRAINED, NOT_SIGNED_IN, PERSONA_NOT_FOUND
 from app.models import Persona
 from app.schemas import (
     IngestResponse,
@@ -33,6 +33,11 @@ _ERROR_RESPONSES = {
     PERSONA_NOT_FOUND.status_code: {"description": PERSONA_NOT_FOUND.detail},
 }
 
+_INGEST_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    MODEL_NOT_TRAINED.status_code: {"description": MODEL_NOT_TRAINED.detail},
+}
+
 
 def _get_persona(session: Session, id: str) -> Persona:
     persona = session.get(Persona, id)
@@ -47,7 +52,7 @@ def list_personas(session: Annotated[Session, Depends(get_db)]) -> list[PersonaR
     return services.list_personas(session)
 
 
-@router.post("/{id}/ingest", responses=_ERROR_RESPONSES)
+@router.post("/{id}/ingest", responses=_INGEST_ERROR_RESPONSES)
 def ingest_persona(id: str, session: Annotated[Session, Depends(get_db)]) -> IngestResponse:
     """Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims."""
     persona = _get_persona(session, id)

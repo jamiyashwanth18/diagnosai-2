@@ -97,6 +97,20 @@ class SkippedResourceCount(ApiModel):
     count: int
 
 
+class TrainModelRequest(ApiModel):
+    """POST /model/train: the labeled synthetic cohort version to train on."""
+
+    dataset_version: str
+
+
+class TrainModelResponse(ApiModel):
+    """What POST /model/train returns once the boosted-tree artifact is trained."""
+
+    artifact_id: str
+    version: str
+    feature_count: int
+
+
 class IngestSummaryResponse(ApiModel):
     """What GET /personas/{id}/ingest-summary returns: counts by resource type, the
     unsupported resources skipped, and record- vs claim-sourced entries counted

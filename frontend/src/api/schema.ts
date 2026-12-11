@@ -116,6 +116,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/model/train": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Train Model
+         * @description Train a boosted-tree model server-side on the supplied labeled synthetic cohort.
+         */
+        post: operations["train_model_model_train_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -246,6 +266,26 @@ export interface components {
             resourceType: string;
             /** Count */
             count: number;
+        };
+        /**
+         * TrainModelRequest
+         * @description POST /model/train: the labeled synthetic cohort version to train on.
+         */
+        TrainModelRequest: {
+            /** Datasetversion */
+            datasetVersion: string;
+        };
+        /**
+         * TrainModelResponse
+         * @description What POST /model/train returns once the boosted-tree artifact is trained.
+         */
+        TrainModelResponse: {
+            /** Artifactid */
+            artifactId: string;
+            /** Version */
+            version: string;
+            /** Featurecount */
+            featureCount: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -398,6 +438,13 @@ export interface operations {
                     "application/json": components["schemas"]["IngestResponse"];
                 };
             };
+            /** @description No trained model is available. Run POST /model/train first. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Sign in first. */
             401: {
                 headers: {
@@ -452,6 +499,46 @@ export interface operations {
             };
             /** @description Persona not found. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    train_model_model_train_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrainModelRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainModelResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

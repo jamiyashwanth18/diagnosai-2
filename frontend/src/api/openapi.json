@@ -189,6 +189,9 @@
           "404": {
             "description": "Persona not found."
           },
+          "400": {
+            "description": "No trained model is available. Run POST /model/train first."
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -254,6 +257,56 @@
             }
           }
         }
+      }
+    },
+    "/model/train": {
+      "post": {
+        "tags": [
+          "Model"
+        ],
+        "summary": "Train Model",
+        "description": "Train a boosted-tree model server-side on the supplied labeled synthetic cohort.",
+        "operationId": "train_model_model_train_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrainModelRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainModelResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
       }
     },
     "/health": {
@@ -531,6 +584,44 @@
         ],
         "title": "SkippedResourceCount",
         "description": "One unsupported FHIR resource type found in the bundle, and how many entries of it."
+      },
+      "TrainModelRequest": {
+        "properties": {
+          "datasetVersion": {
+            "type": "string",
+            "title": "Datasetversion"
+          }
+        },
+        "type": "object",
+        "required": [
+          "datasetVersion"
+        ],
+        "title": "TrainModelRequest",
+        "description": "POST /model/train: the labeled synthetic cohort version to train on."
+      },
+      "TrainModelResponse": {
+        "properties": {
+          "artifactId": {
+            "type": "string",
+            "title": "Artifactid"
+          },
+          "version": {
+            "type": "string",
+            "title": "Version"
+          },
+          "featureCount": {
+            "type": "integer",
+            "title": "Featurecount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "artifactId",
+          "version",
+          "featureCount"
+        ],
+        "title": "TrainModelResponse",
+        "description": "What POST /model/train returns once the boosted-tree artifact is trained."
       },
       "ValidationError": {
         "properties": {
