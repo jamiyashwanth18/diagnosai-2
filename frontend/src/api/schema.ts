@@ -38,6 +38,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/redeem": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Redeem */
+        post: operations["redeem_auth_redeem_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/personas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Personas
+         * @description The synthetic demo personas (synth-hero-01..06) for the persona-pick screen.
+         */
+        get: operations["list_personas_personas_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/personas/{id}/ingest": {
         parameters: {
             query?: never;
@@ -158,6 +195,49 @@ export interface components {
             token: string;
         };
         /**
+         * PersonaId
+         * @description The synthetic demo personas the persona-pick screen offers.
+         * @enum {string}
+         */
+        PersonaId: "synth-hero-01" | "synth-hero-02" | "synth-hero-03" | "synth-hero-04" | "synth-hero-05" | "synth-hero-06";
+        /** PersonaRead */
+        PersonaRead: {
+            id: components["schemas"]["PersonaId"];
+            /** Cohortcode */
+            cohortCode: string;
+            /** Displayname */
+            displayName: string;
+            /** Issynthetic */
+            isSynthetic: boolean;
+        };
+        /**
+         * PersonaRole
+         * @enum {string}
+         */
+        PersonaRole: "patient" | "clinician";
+        /**
+         * RedeemRequest
+         * @description Either an invite token (clinician-issued link) or a persona pick (role required).
+         */
+        RedeemRequest: {
+            /** Invitetoken */
+            inviteToken?: string | null;
+            personaId?: components["schemas"]["PersonaId"] | null;
+            role?: components["schemas"]["PersonaRole"] | null;
+        };
+        /** RedeemResponse */
+        RedeemResponse: {
+            /** Token */
+            token: string;
+            role: components["schemas"]["PersonaRole"];
+            personaId: components["schemas"]["PersonaId"];
+            /**
+             * Expiresat
+             * Format: date-time
+             */
+            expiresAt: string;
+        };
+        /**
          * SkippedResourceCount
          * @description One unsupported FHIR resource type found in the bundle, and how many entries of it.
          */
@@ -234,6 +314,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CurrentUser"];
+                };
+            };
+        };
+    };
+    redeem_auth_redeem_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RedeemRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RedeemResponse"];
+                };
+            };
+            /** @description This invite link is invalid, expired or has already been used. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_personas_personas_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonaRead"][];
                 };
             };
         };

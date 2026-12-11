@@ -51,3 +51,92 @@ def test_the_seed_makes_its_users_once(db_session: Session) -> None:
 
     assert seed(db_session, settings) == 2
     assert seed(db_session, settings) == 0
+
+
+def test_tc015_redeem_a_valid_clinician_invite_link(client: TestClient) -> None:
+    """An unused, unexpired clinician invite token has been issued for synth-hero-02."""
+    response = client.post("/auth/redeem", json={"inviteToken": "inv-tok-7F3K9Q"})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["role"] == "clinician"
+    assert body["personaId"] == "synth-hero-02"
+    assert body["token"]
+    assert body["expiresAt"]
+
+
+def test_tc016_redeem_a_valid_patient_invite_link(client: TestClient) -> None:
+    """An unused, unexpired patient invite token has been issued for synth-hero-04."""
+    response = client.post("/auth/redeem", json={"inviteToken": "inv-tok-9X2M1Z"})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["role"] == "patient"
+    assert body["personaId"] == "synth-hero-04"
+    assert body["token"]
+    assert body["expiresAt"]
+
+
+def test_tc017_reject_an_expired_invite_link(client: TestClient) -> None:
+    """Invite token inv-tok-EXPIRED01 was issued for synth-hero-01 but expired on 1 Dec 2026."""
+    response = client.post("/auth/redeem", json={"inviteToken": "inv-tok-EXPIRED01"})
+
+    assert response.status_code == 400, response.text
+
+
+def test_tc018_reject_a_redeem_request_with_no_identifying_field(client: TestClient) -> None:
+    response = client.post("/auth/redeem", json={})
+
+    assert response.status_code == 422, response.text
+
+
+def test_tc022_reject_reuse_of_an_already_redeemed_invite_token(client: TestClient) -> None:
+    """An unused, unexpired clinician invite token has been issued for synth-hero-01."""
+    first = client.post("/auth/redeem", json={"inviteToken": "inv-tok-4R8P2Y"})
+
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["role"] == "clinician"
+    assert body["personaId"] == "synth-hero-01"
+    assert body["token"]
+    assert body["expiresAt"]
+
+    second = client.post("/auth/redeem", json={"inviteToken": "inv-tok-4R8P2Y"})
+
+    assert second.status_code == 400, second.text
+
+
+def test_tc025_redeem_a_persona_pick_as_patient(client: TestClient) -> None:
+    response = client.post("/auth/redeem", json={"personaId": "synth-hero-03", "role": "patient"})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["role"] == "patient"
+    assert body["personaId"] == "synth-hero-03"
+    assert body["token"]
+    assert body["expiresAt"]
+
+
+def test_tc026_redeem_a_persona_pick_as_clinician(client: TestClient) -> None:
+    response = client.post("/auth/redeem", json={"personaId": "synth-hero-05", "role": "clinician"})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["role"] == "clinician"
+    assert body["personaId"] == "synth-hero-05"
+    assert body["token"]
+    assert body["expiresAt"]
+
+
+def test_tc027_reject_a_persona_pick_with_an_unknown_persona_id(client: TestClient) -> None:
+    response = client.post("/auth/redeem", json={"personaId": "synth-hero-99", "role": "patient"})
+
+    assert response.status_code == 422, response.text
+
+
+def test_tc030_no_payment_fields_in_session_response(client: TestClient) -> None:
+    response = client.post("/auth/redeem", json={"personaId": "synth-hero-01", "role": "patient"})
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert set(body.keys()) == {"token", "role", "personaId", "expiresAt"}

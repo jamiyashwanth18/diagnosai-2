@@ -1,29 +1,77 @@
-"""The backing services this application is configured to reach.
-
-Each entry maps a service to the environment variable that addresses it. The value
-comes from docker-compose.yml through .env.example, so the health check reports
-what the running deployment can actually reach.
+"""The backing services this application is configured to reach, the FHIR ingestion
+pipeline, and the business logic behind invite redemption, persona picks and the
+persona-pick screen's listing.
 """
 
 import json
 import os
-from datetime import UTC, datetime
+import secrets
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
+from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import FhirResource, Persona
+from app.errors import INVITE_INVALID
+from app.models import FhirResource, Invite, Persona
+from app.models import Session as SessionModel
+from app.schemas import PersonaId, PersonaRead, PersonaRole, RedeemRequest, RedeemResponse
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
 }
 
+# How long a redeemed session (invite link or persona pick) stays valid.
+SESSION_LIFETIME = timedelta(hours=12)
+
 
 def configured_services() -> dict[str, bool]:
     """Each service mapped to whether its connection variable is set."""
     return {name: bool(os.getenv(var)) for name, var in SERVICES.items()}
+
+
+def _issue_session(db: Session, *, persona_id: PersonaId, role: PersonaRole) -> RedeemResponse:
+    now = datetime.now(UTC)
+    expires_at = now + SESSION_LIFETIME
+    token = secrets.token_urlsafe(32)
+    db.add(
+        SessionModel(
+            id=str(uuid4()),
+            token=token,
+            persona_id=persona_id.value,
+            role=role.value,
+            expires_at=expires_at,
+            created_at=now,
+        )
+    )
+    db.flush()
+    return RedeemResponse(token=token, role=role, persona_id=persona_id, expires_at=expires_at)
+
+
+def redeem(db: Session, body: RedeemRequest) -> RedeemResponse:
+    """Turn a clinician invite link or a demo persona pick into a server-side session."""
+    if body.invite_token:
+        invite = db.scalars(select(Invite).where(Invite.token == body.invite_token)).first()
+        now = datetime.now(UTC)
+        if invite is None or invite.redeemed_at is not None or invite.expires_at < now:
+            raise HTTPException(*INVITE_INVALID)
+        invite.redeemed_at = now
+        db.flush()
+        return _issue_session(
+            db, persona_id=PersonaId(invite.persona_id), role=PersonaRole(invite.role)
+        )
+    # Persona pick: schema validation guarantees persona_id and role are both present.
+    assert body.persona_id is not None
+    assert body.role is not None
+    return _issue_session(db, persona_id=body.persona_id, role=body.role)
+
+
+def list_personas(db: Session) -> list[PersonaRead]:
+    """The synthetic demo personas for the persona-pick screen, in a stable order."""
+    rows = db.scalars(select(Persona).order_by(Persona.id)).all()
+    return [PersonaRead.model_validate(row) for row in rows]
 
 
 # Where the supplied dataset v0.1 FHIR bundles live, one JSON file per persona.

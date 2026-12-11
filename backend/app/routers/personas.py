@@ -12,11 +12,17 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app import services
 from app.auth import current_user
 from app.database import get_db
 from app.errors import NOT_SIGNED_IN, PERSONA_NOT_FOUND
 from app.models import Persona
-from app.schemas import IngestResponse, IngestSummaryResponse, SkippedResourceCount
+from app.schemas import (
+    IngestResponse,
+    IngestSummaryResponse,
+    PersonaRead,
+    SkippedResourceCount,
+)
 from app.services import ingest_persona_bundle, ingest_summary
 
 router = APIRouter(prefix="/personas", tags=["Personas"], dependencies=[Depends(current_user)])
@@ -32,6 +38,12 @@ def _get_persona(session: Session, id: str) -> Persona:
     if persona is None:
         raise HTTPException(*PERSONA_NOT_FOUND)
     return persona
+
+
+@router.get("")
+def list_personas(session: Annotated[Session, Depends(get_db)]) -> list[PersonaRead]:
+    """The synthetic demo personas (synth-hero-01..06) for the persona-pick screen."""
+    return services.list_personas(session)
 
 
 @router.post("/{id}/ingest", responses=_ERROR_RESPONSES)

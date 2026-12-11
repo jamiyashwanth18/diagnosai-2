@@ -18,3 +18,9 @@ class ApiError(NamedTuple):
 
 NOT_SIGNED_IN = ApiError(status.HTTP_401_UNAUTHORIZED, "Sign in first.")
 PERSONA_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Persona not found.")
+
+# POST /auth/redeem: the invite link cannot be used (expired or already redeemed).
+INVITE_INVALID = ApiError(
+    status.HTTP_400_BAD_REQUEST,
+    "This invite link is invalid, expired or has already been used.",
+)

@@ -1,10 +1,11 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 
 import { api } from "@/api/client";
 import { apiError, apiOk } from "@/api/test-responses";
+import { getSessionToken } from "@/lib/api";
 
 import Screen from "./Start";
 
@@ -19,6 +20,12 @@ function renderScreen() {
     </MemoryRouter>,
   );
 }
+
+beforeEach(() => {
+  vi.mocked(api.GET).mockReset();
+  vi.mocked(api.POST).mockReset();
+  window.localStorage.clear();
+});
 
 describe("Start a Demo", () => {
   it("[AC-001] shows a confirmation of how many entries were loaded by resource type", async () => {
@@ -99,6 +106,9 @@ describe("Start a Demo", () => {
         resolvePost = resolve;
       }),
     );
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({ byResourceType: { Patient: 1 }, skipped: [], recordCount: 1, claimCount: 0 }),
+    );
 
     renderScreen();
     const user = userEvent.setup();
@@ -126,5 +136,103 @@ describe("Start a Demo", () => {
     await waitFor(() => {
       expect(screen.getByText(/could not load Marisol Vega/i)).toBeInTheDocument();
     });
+  });
+
+  it("[AC-058] picking a persona's view redeems it and opens the corresponding view", async () => {
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        token: crypto.randomUUID(),
+        role: "clinician",
+        personaId: "synth-hero-01",
+        expiresAt: new Date().toISOString(),
+      }),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Open the clinician view for Marisol Vega, synth-hero-01",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith("/auth/redeem", {
+        body: { personaId: "synth-hero-01", role: "clinician" },
+      }),
+    );
+    await waitFor(() => expect(getSessionToken()).not.toBeNull());
+  });
+
+  it("[AC-058] picking a persona's patient view redeems it with the patient role", async () => {
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        token: crypto.randomUUID(),
+        role: "patient",
+        personaId: "synth-hero-05",
+        expiresAt: new Date().toISOString(),
+      }),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.click(
+      screen.getByRole("button", { name: "Open the patient view for Ava Delgado, synth-hero-05" }),
+    );
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith("/auth/redeem", {
+        body: { personaId: "synth-hero-05", role: "patient" },
+      }),
+    );
+  });
+
+  it("[AC-057] redeeming a valid invite link enters the intended view", async () => {
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        token: crypto.randomUUID(),
+        role: "clinician",
+        personaId: "synth-hero-01",
+        expiresAt: new Date().toISOString(),
+      }),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.type(screen.getByLabelText("invite link token"), "a-valid-invite-token");
+    await user.click(screen.getByRole("button", { name: "open invite" }));
+
+    await waitFor(() =>
+      expect(api.POST).toHaveBeenCalledWith("/auth/redeem", {
+        body: { inviteToken: "a-valid-invite-token" },
+      }),
+    );
+    await waitFor(() => expect(getSessionToken()).not.toBeNull());
+  });
+
+  it("[AC-057] shows the invite error message for an invalid or already-used invite link", async () => {
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError(
+        { detail: [{ loc: ["body", "inviteToken"], msg: "Invalid invite", type: "value_error" }] },
+        400,
+      ),
+    );
+    const user = userEvent.setup();
+    renderScreen();
+
+    await user.type(screen.getByLabelText("invite link token"), "a-stale-invite-token");
+    await user.click(screen.getByRole("button", { name: "open invite" }));
+
+    await waitFor(() =>
+      expect(
+        screen.getByText("This invite link is invalid, expired or has already been used."),
+      ).toBeInTheDocument(),
+    );
+  });
+
+  it("[AC-059] shows no payment, billing or subscription text anywhere on the screen", async () => {
+    renderScreen();
+    const text = document.body.textContent?.toLowerCase() ?? "";
+    expect(text).not.toMatch(/payment|billing|subscription|invoice|upgrade/);
   });
 });

@@ -6,6 +6,7 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { api } from "@/api/client";
+import { setSessionToken } from "@/lib/api";
 
 const { Search } = Icons;
 
@@ -66,12 +67,32 @@ const PERSONAS = [
   },
 ];
 
+// The only error /auth/redeem documents (app/errors.py INVITE_INVALID): shown for a bad
+// invite token or a persona pick the server refuses, since the 400 response carries no
+// typed body to read a message from.
+const REDEEM_ERROR_MESSAGE = "This invite link is invalid, expired or has already been used.";
+
+// A persona card's view is one of "clinician", "patient" or "demo viewer" (synth-hero-06);
+// /auth/redeem only knows the two roles, and the odyssey replay is a clinician-side view.
+function roleForPersona(p) {
+  return p.view === "patient" ? "patient" : "clinician";
+}
+
+// An invite link names a role, not a specific persona card, so it lands on that role's
+// default view rather than one of the cards' own routes.
+function routeForRole(role) {
+  return role === "clinician" ? "worklist" : "health-story";
+}
+
 export default function Screen() {
   const navigate = useNavigate();
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState("all");
   const [ingestingId, setIngestingId] = React.useState(null);
   const [summaries, setSummaries] = React.useState({});
+  const [inviteToken, setInviteToken] = React.useState("");
+  const [redeeming, setRedeeming] = React.useState(false);
+  const [redeemError, setRedeemError] = React.useState(null);
 
   async function loadPersona(p) {
     setIngestingId(p.id);
@@ -93,6 +114,30 @@ export default function Screen() {
       return;
     }
     setSummaries((s) => ({ ...s, [p.id]: { data } }));
+  }
+
+  async function redeem(body, fallbackRoute) {
+    setRedeeming(true);
+    setRedeemError(null);
+    const { data, error } = await api.POST("/auth/redeem", { body });
+    setRedeeming(false);
+    if (error || !data) {
+      setRedeemError(REDEEM_ERROR_MESSAGE);
+      return;
+    }
+    setSessionToken(data.token);
+    navigate(fallbackRoute ?? routeForRole(data.role));
+  }
+
+  function handleInviteSubmit(event) {
+    event.preventDefault();
+    const trimmed = inviteToken.trim();
+    if (!trimmed || redeeming) return;
+    void redeem({ inviteToken: trimmed });
+  }
+
+  function openPersonaView(p) {
+    void redeem({ personaId: p.id, role: roleForPersona(p) }, p.route);
   }
 
   const cards = PERSONAS.filter(
@@ -131,6 +176,44 @@ export default function Screen() {
           }}
         />
       </header>
+
+      <form
+        onSubmit={handleInviteSubmit}
+        aria-label="Redeem an invite link"
+        className="flex items-end gap-3"
+      >
+        <div className="flex flex-col gap-1">
+          <label
+            htmlFor="invite-token"
+            className="text-xs lowercase"
+            style={{ color: brand.neutralColor }}
+          >
+            invite link token
+          </label>
+          <input
+            id="invite-token"
+            value={inviteToken}
+            onChange={(e) => setInviteToken(e.target.value)}
+            placeholder="paste the invite token…"
+            className="h-11 w-80 px-4 text-sm outline-none"
+            style={{ borderRadius: 999, border: `1px solid ${brand.neutralColor}` }}
+          />
+        </div>
+        <button
+          type="submit"
+          disabled={redeeming || !inviteToken.trim()}
+          className="h-11 rounded-full px-5 text-sm"
+          style={{ backgroundColor: brand.accentColor, color: brand.backgroundColor }}
+        >
+          open invite
+        </button>
+      </form>
+
+      {redeemError && (
+        <p role="alert" className="text-sm">
+          {redeemError}
+        </p>
+      )}
 
       <div className="flex gap-3">
         {FILTERS.map((f) => (
@@ -178,8 +261,9 @@ export default function Screen() {
               <button
                 type="button"
                 aria-label={`Open the ${p.view} view for ${p.name}, ${p.id}`}
-                onClick={() => navigate(p.route)}
-                className="w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                onClick={() => openPersonaView(p)}
+                disabled={redeeming}
+                className="w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
                 style={{ outlineColor: brand.accentColor }}
               >
                 <div className="h-20" style={{ backgroundColor: tint(12) }} aria-hidden="true" />
