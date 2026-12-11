@@ -10,8 +10,19 @@ import { slotClass } from "./theme";
 import type { BlockState } from "./types";
 
 export type DataListSlot =
-  | "root" | "search" | "list" | "item" | "image" | "itemTitle" | "itemSubtitle" | "itemMeta" | "badge" | "action"
-  | "empty" | "skeleton" | "error";
+  | "root"
+  | "search"
+  | "list"
+  | "item"
+  | "image"
+  | "itemTitle"
+  | "itemSubtitle"
+  | "itemMeta"
+  | "badge"
+  | "action"
+  | "empty"
+  | "skeleton"
+  | "error";
 
 export interface ListItem {
   id: string | number;
@@ -41,7 +52,16 @@ export interface DataListProps {
 }
 
 export function DataList(props: DataListProps) {
-  const { items, layout = "rows", searchable = false, emptyText = "Nothing here yet", onItemClick, actions = [], onAction, classNames } = props;
+  const {
+    items,
+    layout = "rows",
+    searchable = false,
+    emptyText = "Nothing here yet",
+    onItemClick,
+    actions = [],
+    onAction,
+    classNames,
+  } = props;
   const cls = (slot: DataListSlot) => slotClass("DataList", slot, classNames);
   const [retried, setRetried] = React.useState(false);
   const state = props.state === "error" && retried ? "ready" : (props.state ?? "ready");
@@ -49,30 +69,52 @@ export function DataList(props: DataListProps) {
 
   const needle = query.trim().toLowerCase();
   const shown = needle
-    ? items.filter((i) => [i.title, i.subtitle, i.meta].some((t) => (t ?? "").toLowerCase().includes(needle)))
+    ? items.filter((i) =>
+        [i.title, i.subtitle, i.meta].some((t) => (t ?? "").toLowerCase().includes(needle)),
+      )
     : items;
 
   let body: React.ReactNode;
   if (state === "loading") {
     body = (
       <div aria-busy="true" className="space-y-2">
-        {[0, 1, 2, 3].map((i) => <div key={i} data-slot="skeleton" className={cls("skeleton")} />)}
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} data-slot="skeleton" className={cls("skeleton")} />
+        ))}
       </div>
     );
   } else if (state === "error") {
     body = (
       <div data-slot="error" role="alert" className={cls("error")}>
         The list did not load.
-        <button type="button" data-slot="action" className={cls("action")} onClick={() => setRetried(true)}>Try again</button>
+        <button
+          type="button"
+          data-slot="action"
+          className={cls("action")}
+          onClick={() => setRetried(true)}
+        >
+          Try again
+        </button>
       </div>
     );
   } else if (state === "empty" || items.length === 0) {
-    body = <div data-slot="empty" className={cls("empty")}>{emptyText}</div>;
+    body = (
+      <div data-slot="empty" className={cls("empty")}>
+        {emptyText}
+      </div>
+    );
   } else if (shown.length === 0) {
     body = (
       <div data-slot="empty" className={cls("empty")}>
         Nothing matches
-        <button type="button" data-slot="action" className={cls("action")} onClick={() => setQuery("")}>Clear search</button>
+        <button
+          type="button"
+          data-slot="action"
+          className={cls("action")}
+          onClick={() => setQuery("")}
+        >
+          Clear search
+        </button>
       </div>
     );
   } else {
@@ -85,20 +127,56 @@ export function DataList(props: DataListProps) {
             className={cls("item")}
             tabIndex={onItemClick ? 0 : undefined}
             onClick={onItemClick ? () => onItemClick(item) : undefined}
-            onKeyDown={onItemClick ? (e) => { if (e.key === "Enter" && e.target === e.currentTarget) onItemClick(item); } : undefined}
+            onKeyDown={
+              onItemClick
+                ? (e) => {
+                    if (e.key === "Enter" && e.target === e.currentTarget) onItemClick(item);
+                  }
+                : undefined
+            }
           >
             {/* A plain <img>: this block also runs in the preview and the Vite app, which have no next/image. No eslint-disable here: the Vite app has no Next.js lint rules, and naming one is a lint error there. */}
-            {item.image ? <img data-slot="image" className={cls("image")} src={item.image} alt="" loading="lazy" /> : null}
+            {item.image ? (
+              <img
+                data-slot="image"
+                className={cls("image")}
+                src={item.image}
+                alt=""
+                loading="lazy"
+              />
+            ) : null}
             <div className="min-w-0 flex-1">
-              <p data-slot="itemTitle" className={cls("itemTitle")}>{item.title}</p>
-              {item.subtitle ? <p data-slot="itemSubtitle" className={cls("itemSubtitle")}>{item.subtitle}</p> : null}
-              {item.meta ? <p data-slot="itemMeta" className={cls("itemMeta")}>{item.meta}</p> : null}
+              <p data-slot="itemTitle" className={cls("itemTitle")}>
+                {item.title}
+              </p>
+              {item.subtitle ? (
+                <p data-slot="itemSubtitle" className={cls("itemSubtitle")}>
+                  {item.subtitle}
+                </p>
+              ) : null}
+              {item.meta ? (
+                <p data-slot="itemMeta" className={cls("itemMeta")}>
+                  {item.meta}
+                </p>
+              ) : null}
             </div>
-            {item.badge ? <span data-slot="badge" className={cls("badge")}>{item.badge}</span> : null}
+            {item.badge ? (
+              <span data-slot="badge" className={cls("badge")}>
+                {item.badge}
+              </span>
+            ) : null}
             {actions.map((a) => (
-              <button key={a.key} type="button" data-slot="action" className={cls("action")}
+              <button
+                key={a.key}
+                type="button"
+                data-slot="action"
+                className={cls("action")}
                 aria-label={a.label + " " + item.title}
-                onClick={(e) => { e.stopPropagation(); onAction?.(a.key, item); }}>
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAction?.(a.key, item);
+                }}
+              >
                 {a.label}
               </button>
             ))}
@@ -111,8 +189,15 @@ export function DataList(props: DataListProps) {
   return (
     <div data-slot="root" className={cls("root")}>
       {searchable ? (
-        <input type="search" aria-label="Search" placeholder="Search" data-slot="search" className={cls("search")}
-          value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input
+          type="search"
+          aria-label="Search"
+          placeholder="Search"
+          data-slot="search"
+          className={cls("search")}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
       ) : null}
       {body}
     </div>

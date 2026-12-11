@@ -1,0 +1,576 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "DiagnosAI 2",
+    "description": "PRD: Diagnostic Odyssey Copilot \u2014 axSpA Proof of Concept",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Login",
+        "operationId": "login_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Me",
+        "operationId": "me_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurrentUser"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/auth/redeem": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Redeem",
+        "operationId": "redeem_auth_redeem_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RedeemRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RedeemResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "This invite link is invalid, expired or has already been used."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "List Personas",
+        "description": "The synthetic demo personas (synth-hero-01..06) for the persona-pick screen.",
+        "operationId": "list_personas_personas_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PersonaRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Personas Personas Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/personas/{id}/ingest": {
+      "post": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Ingest Persona",
+        "description": "Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims.",
+        "operationId": "ingest_persona_personas__id__ingest_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas/{id}/ingest-summary": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Ingest Summary",
+        "description": "Counts of loaded entries by resource type, skipped resources, and record- vs\nclaim-sourced entries, once the ingest job has completed.",
+        "operationId": "get_ingest_summary_personas__id__ingest_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "description": "Liveness probe, and the only route here that is not a stub.",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "title": "Response Health Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CurrentUser": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "role"
+        ],
+        "title": "CurrentUser"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "IngestResponse": {
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "title": "Jobid"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "jobId",
+          "status"
+        ],
+        "title": "IngestResponse",
+        "description": "What POST /personas/{id}/ingest returns once the pipeline is enqueued."
+      },
+      "IngestSummaryResponse": {
+        "properties": {
+          "byResourceType": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Byresourcetype"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedResourceCount"
+            },
+            "type": "array",
+            "title": "Skipped"
+          },
+          "recordCount": {
+            "type": "integer",
+            "title": "Recordcount"
+          },
+          "claimCount": {
+            "type": "integer",
+            "title": "Claimcount"
+          }
+        },
+        "type": "object",
+        "required": [
+          "byResourceType",
+          "skipped",
+          "recordCount",
+          "claimCount"
+        ],
+        "title": "IngestSummaryResponse",
+        "description": "What GET /personas/{id}/ingest-summary returns: counts by resource type, the\nunsupported resources skipped, and record- vs claim-sourced entries counted\nseparately."
+      },
+      "LoginRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest"
+      },
+      "LoginResponse": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "title": "LoginResponse"
+      },
+      "PersonaId": {
+        "type": "string",
+        "enum": [
+          "synth-hero-01",
+          "synth-hero-02",
+          "synth-hero-03",
+          "synth-hero-04",
+          "synth-hero-05",
+          "synth-hero-06"
+        ],
+        "title": "PersonaId",
+        "description": "The synthetic demo personas the persona-pick screen offers."
+      },
+      "PersonaRead": {
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PersonaId"
+          },
+          "cohortCode": {
+            "type": "string",
+            "title": "Cohortcode"
+          },
+          "displayName": {
+            "type": "string",
+            "title": "Displayname"
+          },
+          "isSynthetic": {
+            "type": "boolean",
+            "title": "Issynthetic"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "cohortCode",
+          "displayName",
+          "isSynthetic"
+        ],
+        "title": "PersonaRead"
+      },
+      "PersonaRole": {
+        "type": "string",
+        "enum": [
+          "patient",
+          "clinician"
+        ],
+        "title": "PersonaRole"
+      },
+      "RedeemRequest": {
+        "properties": {
+          "inviteToken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Invitetoken"
+          },
+          "personaId": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonaId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "role": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonaRole"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "title": "RedeemRequest",
+        "description": "Either an invite token (clinician-issued link) or a persona pick (role required)."
+      },
+      "RedeemResponse": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "title": "Token"
+          },
+          "role": {
+            "$ref": "#/components/schemas/PersonaRole"
+          },
+          "personaId": {
+            "$ref": "#/components/schemas/PersonaId"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expiresat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "role",
+          "personaId",
+          "expiresAt"
+        ],
+        "title": "RedeemResponse"
+      },
+      "SkippedResourceCount": {
+        "properties": {
+          "resourceType": {
+            "type": "string",
+            "title": "Resourcetype"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "resourceType",
+          "count"
+        ],
+        "title": "SkippedResourceCount",
+        "description": "One unsupported FHIR resource type found in the bundle, and how many entries of it."
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBearer": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

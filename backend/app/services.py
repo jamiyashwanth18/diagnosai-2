@@ -1,17 +1,217 @@
-"""The backing services this application is configured to reach.
-
-Each entry maps a service to the environment variable that addresses it. The value
-comes from docker-compose.yml through .env.example, so the health check reports
-what the running deployment can actually reach.
+"""The backing services this application is configured to reach, the FHIR ingestion
+pipeline, and the business logic behind invite redemption, persona picks and the
+persona-pick screen's listing.
 """
 
+import csv
+import json
 import os
+import secrets
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.errors import INVITE_INVALID
+from app.models import FhirResource, Invite, Persona
+from app.models import Session as SessionModel
+from app.schemas import PersonaId, PersonaRead, PersonaRole, RedeemRequest, RedeemResponse
 
 SERVICES = {
     "redis-queue": "REDIS_URL",
 }
 
+# How long a redeemed session (invite link or persona pick) stays valid.
+SESSION_LIFETIME = timedelta(hours=12)
+
 
 def configured_services() -> dict[str, bool]:
     """Each service mapped to whether its connection variable is set."""
     return {name: bool(os.getenv(var)) for name, var in SERVICES.items()}
+
+
+def _issue_session(db: Session, *, persona_id: PersonaId, role: PersonaRole) -> RedeemResponse:
+    now = datetime.now(UTC)
+    expires_at = now + SESSION_LIFETIME
+    token = secrets.token_urlsafe(32)
+    db.add(
+        SessionModel(
+            id=str(uuid4()),
+            token=token,
+            persona_id=persona_id.value,
+            role=role.value,
+            expires_at=expires_at,
+            created_at=now,
+        )
+    )
+    db.flush()
+    return RedeemResponse(token=token, role=role, persona_id=persona_id, expires_at=expires_at)
+
+
+def redeem(db: Session, body: RedeemRequest) -> RedeemResponse:
+    """Turn a clinician invite link or a demo persona pick into a server-side session."""
+    if body.invite_token:
+        invite = db.scalars(select(Invite).where(Invite.token == body.invite_token)).first()
+        now = datetime.now(UTC)
+        if invite is None or invite.redeemed_at is not None or invite.expires_at < now:
+            raise HTTPException(*INVITE_INVALID)
+        invite.redeemed_at = now
+        db.flush()
+        return _issue_session(
+            db, persona_id=PersonaId(invite.persona_id), role=PersonaRole(invite.role)
+        )
+    # Persona pick: schema validation guarantees persona_id and role are both present.
+    assert body.persona_id is not None
+    assert body.role is not None
+    return _issue_session(db, persona_id=body.persona_id, role=body.role)
+
+
+def list_personas(db: Session) -> list[PersonaRead]:
+    """The synthetic demo personas for the persona-pick screen, in a stable order."""
+    rows = db.scalars(select(Persona).order_by(Persona.id)).all()
+    return [PersonaRead.model_validate(row) for row in rows]
+
+
+# Where the supplied dataset v0.1 FHIR bundles live, one JSON file per persona.
+BUNDLES_DIR = Path(__file__).resolve().parent / "data" / "fhir_bundles"
+
+# FHIR resourceType -> the resource-type label the ingest summary reports it under
+# (AC-001). A resourceType not in this map is unsupported and is skipped (AC-002).
+SUPPORTED_RESOURCE_TYPES: dict[str, str] = {
+    "Patient": "Patient",
+    "Encounter": "Encounter",
+    "Condition": "Condition",
+    "Observation": "Observation",
+    "MedicationRequest": "MedicationRequest",
+    "Procedure": "Procedure",
+    "DiagnosticReport": "DiagnosticReport",
+    "DocumentReference": "ClinicalNote",
+}
+
+# Entries parsed from the persona's own supplied bundle, as opposed to a claims feed.
+RECORD_SOURCE = "record"
+
+# Where the supplied synthetic claims files live, one CSV per persona (AC-004).
+CLAIMS_DIR = Path(__file__).resolve().parent / "data" / "claims"
+
+# Entries parsed from the persona's supplied claims file.
+CLAIM_SOURCE = "claim"
+
+# The resource-type label every stored claim line is grouped under, and the label a
+# malformed claim line (missing its diagnosis code or date) is skipped under.
+CLAIM_RESOURCE_TYPE = "Claim"
+
+
+def load_bundle(bundle_file: str) -> dict:
+    """The persona's FHIR bundle, parsed from its JSON file."""
+    with (BUNDLES_DIR / bundle_file).open() as f:
+        return json.load(f)
+
+
+def load_claims(claims_file: str) -> list[dict[str, str]]:
+    """The persona's supplied claims file, parsed from its CSV rows."""
+    with (CLAIMS_DIR / claims_file).open(newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def _parse_bundle(session: Session, persona: Persona) -> dict[str, int]:
+    """Store every supported resource of the persona's FHIR bundle and return the
+    unsupported ones as skipped (AC-002), without aborting the load. Every stored
+    resource is marked synthetic (NFR-008), whatever its own data says.
+    """
+    bundle = load_bundle(persona.bundle_file)
+    skipped: dict[str, int] = {}
+    for entry in bundle.get("entry", []):
+        resource = entry.get("resource") or {}
+        resource_type = resource.get("resourceType", "")
+        label = SUPPORTED_RESOURCE_TYPES.get(resource_type)
+        if label is None:
+            skipped[resource_type] = skipped.get(resource_type, 0) + 1
+            continue
+        session.add(
+            FhirResource(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                resource_type=label,
+                source=RECORD_SOURCE,
+                synthetic=True,
+                data=resource,
+            )
+        )
+    return skipped
+
+
+def _parse_claims(session: Session, persona: Persona) -> dict[str, int]:
+    """Store every well-formed claim line of the persona's claims file, with its date,
+    ICD-10 code and coded description (AC-004). A line missing its date or code is
+    skipped rather than stored, and reported under CLAIM_RESOURCE_TYPE, without
+    aborting the load.
+    """
+    skipped: dict[str, int] = {}
+    for row in load_claims(persona.claims_file):
+        date = (row.get("date") or "").strip()
+        code = (row.get("code") or "").strip()
+        description = (row.get("description") or "").strip()
+        if not date or not code:
+            skipped[CLAIM_RESOURCE_TYPE] = skipped.get(CLAIM_RESOURCE_TYPE, 0) + 1
+            continue
+        session.add(
+            FhirResource(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                resource_type=CLAIM_RESOURCE_TYPE,
+                source=CLAIM_SOURCE,
+                synthetic=True,
+                data={"date": date, "code": code, "description": description},
+            )
+        )
+    return skipped
+
+
+def ingest_persona_bundle(session: Session, persona: Persona) -> None:
+    """Parse the persona's FHIR bundle alone and record the confirmed counts."""
+    skipped = _parse_bundle(session, persona)
+    persona.skipped_resource_counts = skipped
+    persona.ingested_at = datetime.now(UTC)
+    session.flush()
+
+
+def ingest_persona(session: Session, persona: Persona) -> None:
+    """Parse the persona's supplied FHIR bundle and its supplied claims file (AC-004),
+    store every valid entry from each, and record the confirmed, merged skip counts.
+    """
+    skipped: dict[str, int] = {}
+    if persona.bundle_file:
+        skipped.update(_parse_bundle(session, persona))
+    if persona.claims_file:
+        for resource_type, count in _parse_claims(session, persona).items():
+            skipped[resource_type] = skipped.get(resource_type, 0) + count
+    persona.skipped_resource_counts = skipped
+    persona.ingested_at = datetime.now(UTC)
+    session.flush()
+
+
+def ingest_summary(
+    session: Session, persona: Persona
+) -> tuple[dict[str, int], dict[str, int], int, int]:
+    """Counts by resource type, skipped unsupported resources, and record- vs
+    claim-sourced entries counted separately, for the persona's last ingest.
+    """
+    rows = session.execute(
+        select(FhirResource.resource_type, FhirResource.source, func.count())
+        .where(FhirResource.persona_id == persona.id)
+        .group_by(FhirResource.resource_type, FhirResource.source)
+    ).all()
+    by_resource_type: dict[str, int] = {}
+    record_count = 0
+    claim_count = 0
+    for resource_type, source, count in rows:
+        by_resource_type[resource_type] = by_resource_type.get(resource_type, 0) + count
+        if source == RECORD_SOURCE:
+            record_count += count
+        else:
+            claim_count += count
+    return by_resource_type, dict(persona.skipped_resource_counts or {}), record_count, claim_count

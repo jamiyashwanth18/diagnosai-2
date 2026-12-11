@@ -1,5 +1,5 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
-/* eslint-disable @typescript-eslint/no-unused-vars */
+
 import React from "react";
 
 import * as UI from "@/lib/ui";
@@ -8,9 +8,8 @@ import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { DataList } from "@/blocks";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { Button, Input, Label, Select, Separator } = UI;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+
 const { Search, ChevronRight, FileText, Clock, AlertCircle, CheckCircle } = Icons;
 
 // Clinician Worklist - DiagnosAI 2 (Atrium direction). US-017 only.
@@ -83,7 +82,8 @@ const PERSONAS = [
     id: "synth-hero-06",
     name: "Grace Lindqvist",
     tier: "Moderate",
-    reason: "night pain reported, but normal CRP on three draws and widespread tender points weigh against",
+    reason:
+      "night pain reported, but normal CRP on three draws and widespread tender points weigh against",
     months: 68,
     reachNote: "records from apr 2021, CRP normal on every draw.",
     scored: "yesterday 17:20",
@@ -94,7 +94,8 @@ const PERSONAS = [
     id: "synth-hero-03",
     name: "Beverly Nakashima",
     tier: "Low",
-    reason: "iliac-side-only sclerosis with no erosions, osteitis condensans ilii fits the imaging better",
+    reason:
+      "iliac-side-only sclerosis with no erosions, osteitis condensans ilii fits the imaging better",
     months: 121,
     reachNote: "records from nov 2016, SI-joint MRI read on 2 dec.",
     scored: "8 dec, 14:05",
@@ -221,8 +222,7 @@ export default function Screen() {
         (tierFilter === "all" ? "" : '" in the ' + tierFilter.toLowerCase() + " tier") +
         '". try a persona code such as synth-hero-03, or clear the tier filter.';
 
-  const focusRing =
-    "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+  const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 
   return (
     <div
@@ -240,8 +240,8 @@ export default function Screen() {
             Patients to review
           </h1>
           <p className="text-base leading-relaxed" style={{ color: MUTED }}>
-            six synthetic personas, scored on the records and claims we can reach.
-            highest risk status first.
+            six synthetic personas, scored on the records and claims we can reach. highest risk
+            status first.
           </p>
         </div>
         <Button
@@ -275,9 +275,8 @@ export default function Screen() {
           ) : (
             <>
               the scoring service did not answer at{" "}
-              <span style={{ fontVariantNumeric: "tabular-nums" }}>09:14</span>. these tiers
-              are from the <span style={{ fontVariantNumeric: "tabular-nums" }}>08:50</span>{" "}
-              run today.
+              <span style={{ fontVariantNumeric: "tabular-nums" }}>09:14</span>. these tiers are
+              from the <span style={{ fontVariantNumeric: "tabular-nums" }}>08:50</span> run today.
             </>
           )}
         </p>
@@ -319,11 +318,26 @@ export default function Screen() {
               borderBottomRightRadius: brand.radius,
             }}
           >
-            <div className="mx-auto h-5 w-32 rounded-full" style={{ backgroundColor: rgba(INK, 0.14) }} />
-            <div className="mx-auto mt-4 h-8 w-56 rounded-full" style={{ backgroundColor: rgba(INK, 0.14) }} />
-            <div className="mt-6 h-4 w-full rounded-full" style={{ backgroundColor: rgba(INK, 0.1) }} />
-            <div className="mt-3 h-4 w-3/4 rounded-full" style={{ backgroundColor: rgba(INK, 0.1) }} />
-            <div className="mt-8 h-11 w-48 rounded-full" style={{ backgroundColor: rgba(INK, 0.14) }} />
+            <div
+              className="mx-auto h-5 w-32 rounded-full"
+              style={{ backgroundColor: rgba(INK, 0.14) }}
+            />
+            <div
+              className="mx-auto mt-4 h-8 w-56 rounded-full"
+              style={{ backgroundColor: rgba(INK, 0.14) }}
+            />
+            <div
+              className="mt-6 h-4 w-full rounded-full"
+              style={{ backgroundColor: rgba(INK, 0.1) }}
+            />
+            <div
+              className="mt-3 h-4 w-3/4 rounded-full"
+              style={{ backgroundColor: rgba(INK, 0.1) }}
+            />
+            <div
+              className="mt-8 h-11 w-48 rounded-full"
+              style={{ backgroundColor: rgba(INK, 0.14) }}
+            />
           </div>
         ) : focal ? (
           <article
@@ -339,7 +353,10 @@ export default function Screen() {
           >
             <div className="flex flex-wrap items-center justify-center gap-3 text-center">
               <TierPill tier={focal.tier} large />
-              <span className="text-sm" style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}>
+              <span
+                className="text-sm"
+                style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
+              >
                 scored {focal.scored}
               </span>
             </div>
@@ -497,7 +514,10 @@ export default function Screen() {
                 type="button"
                 aria-pressed={on}
                 onClick={() => setTierFilter(t)}
-                className={"min-h-[44px] rounded-full px-5 text-sm transition-colors duration-150 " + focusRing}
+                className={
+                  "min-h-[44px] rounded-full px-5 text-sm transition-colors duration-150 " +
+                  focusRing
+                }
                 style={{
                   backgroundColor: on ? INK : rgba(INK, 0.07),
                   color: on ? CREAM : INK,
@@ -533,8 +553,8 @@ export default function Screen() {
           <Separator />
         </div>
         <p className="mt-6 max-w-2xl text-sm leading-relaxed" style={{ color: MUTED }}>
-          insufficient history is its own status. a patient we cannot score confidently is
-          never shown as low, so nobody here is quietly reassured by a thin record.
+          insufficient history is its own status. a patient we cannot score confidently is never
+          shown as low, so nobody here is quietly reassured by a thin record.
         </p>
       </section>
     </div>

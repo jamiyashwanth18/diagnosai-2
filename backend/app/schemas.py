@@ -5,7 +5,58 @@ generated route returns until it has been implemented. Every model is an ApiMode
 so its JSON uses camelCase names (app/api_model.py).
 """
 
+from datetime import datetime
+from enum import StrEnum
+
+from pydantic import model_validator
+
 from app.api_model import ApiModel
+
+
+class PersonaId(StrEnum):
+    """The synthetic demo personas the persona-pick screen offers."""
+
+    SYNTH_HERO_01 = "synth-hero-01"
+    SYNTH_HERO_02 = "synth-hero-02"
+    SYNTH_HERO_03 = "synth-hero-03"
+    SYNTH_HERO_04 = "synth-hero-04"
+    SYNTH_HERO_05 = "synth-hero-05"
+    SYNTH_HERO_06 = "synth-hero-06"
+
+
+class PersonaRole(StrEnum):
+    PATIENT = "patient"
+    CLINICIAN = "clinician"
+
+
+class RedeemRequest(ApiModel):
+    """Either an invite token (clinician-issued link) or a persona pick (role required)."""
+
+    invite_token: str | None = None
+    persona_id: PersonaId | None = None
+    role: PersonaRole | None = None
+
+    @model_validator(mode="after")
+    def _check_identifying_field(self) -> "RedeemRequest":
+        if not self.invite_token and not self.persona_id:
+            raise ValueError("Provide either inviteToken or personaId and role.")
+        if self.persona_id and not self.invite_token and self.role is None:
+            raise ValueError("Provide a role with personaId.")
+        return self
+
+
+class RedeemResponse(ApiModel):
+    token: str
+    role: PersonaRole
+    persona_id: PersonaId
+    expires_at: datetime
+
+
+class PersonaRead(ApiModel):
+    id: PersonaId
+    cohort_code: str
+    display_name: str
+    is_synthetic: bool
 
 
 class StubResponse(ApiModel):
@@ -30,3 +81,29 @@ class UserRead(ApiModel):
     id: str
     email: str
     role: str
+
+
+class IngestResponse(ApiModel):
+    """What POST /personas/{id}/ingest returns once the pipeline is enqueued."""
+
+    job_id: str
+    status: str
+
+
+class SkippedResourceCount(ApiModel):
+    """One unsupported FHIR resource type found in the bundle, and how many entries of it."""
+
+    resource_type: str
+    count: int
+
+
+class IngestSummaryResponse(ApiModel):
+    """What GET /personas/{id}/ingest-summary returns: counts by resource type, the
+    unsupported resources skipped, and record- vs claim-sourced entries counted
+    separately.
+    """
+
+    by_resource_type: dict[str, int]
+    skipped: list[SkippedResourceCount]
+    record_count: int
+    claim_count: int

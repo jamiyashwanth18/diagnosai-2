@@ -1,0 +1,75 @@
+"""Persona ingestion routes.
+
+The pipeline runs synchronously inside the request: there is no separate worker to poll,
+so by the time POST /{id}/ingest returns, GET /{id}/ingest-summary already has the
+persona's counts. The response still reports "queued", matching the job-style contract
+callers poll against.
+"""
+
+from typing import Annotated
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app import services
+from app.auth import current_user
+from app.database import get_db
+from app.errors import NOT_SIGNED_IN, PERSONA_NOT_FOUND
+from app.models import Persona
+from app.schemas import (
+    IngestResponse,
+    IngestSummaryResponse,
+    PersonaRead,
+    SkippedResourceCount,
+)
+from app.services import ingest_persona as run_ingest_persona
+from app.services import ingest_summary
+
+router = APIRouter(prefix="/personas", tags=["Personas"], dependencies=[Depends(current_user)])
+
+_ERROR_RESPONSES = {
+    NOT_SIGNED_IN.status_code: {"description": NOT_SIGNED_IN.detail},
+    PERSONA_NOT_FOUND.status_code: {"description": PERSONA_NOT_FOUND.detail},
+}
+
+
+def _get_persona(session: Session, id: str) -> Persona:
+    persona = session.get(Persona, id)
+    if persona is None:
+        raise HTTPException(*PERSONA_NOT_FOUND)
+    return persona
+
+
+@router.get("")
+def list_personas(session: Annotated[Session, Depends(get_db)]) -> list[PersonaRead]:
+    """The synthetic demo personas (synth-hero-01..06) for the persona-pick screen."""
+    return services.list_personas(session)
+
+
+@router.post("/{id}/ingest", responses=_ERROR_RESPONSES)
+def ingest_persona(id: str, session: Annotated[Session, Depends(get_db)]) -> IngestResponse:
+    """Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims."""
+    persona = _get_persona(session, id)
+    run_ingest_persona(session, persona)
+    session.commit()
+    return IngestResponse(job_id=str(uuid4()), status="queued")
+
+
+@router.get("/{id}/ingest-summary", responses=_ERROR_RESPONSES)
+def get_ingest_summary(
+    id: str, session: Annotated[Session, Depends(get_db)]
+) -> IngestSummaryResponse:
+    """Counts of loaded entries by resource type, skipped resources, and record- vs
+    claim-sourced entries, once the ingest job has completed.
+    """
+    persona = _get_persona(session, id)
+    by_resource_type, skipped, record_count, claim_count = ingest_summary(session, persona)
+    return IngestSummaryResponse(
+        by_resource_type=by_resource_type,
+        skipped=[
+            SkippedResourceCount(resource_type=rt, count=count) for rt, count in skipped.items()
+        ],
+        record_count=record_count,
+        claim_count=claim_count,
+    )

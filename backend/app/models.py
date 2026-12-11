@@ -1,7 +1,9 @@
 """SQLAlchemy models: one class per entity in the approved data model."""
 
-from sqlalchemy import String
-from sqlalchemy.orm import Mapped, mapped_column
+from datetime import datetime
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
@@ -13,3 +15,74 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(50), nullable=False)
+
+
+class Persona(Base):
+    """A cohort persona: a supplied synthetic FHIR bundle and the ingest run over it
+    (synth-hero-01, synth-hero-02), plus the fields every synthetic demo persona
+    (synth-hero-01..06) carries for the persona-pick screen.
+    """
+
+    __tablename__ = "personas"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True, nullable=False)
+    # Set only for a persona with a FHIR bundle to ingest; the others are null.
+    bundle_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # The supplied synthetic claims file for this persona (AC-004), if it has one.
+    claims_file: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ingested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Unsupported FHIR resource type -> how many entries of it the last ingest skipped.
+    skipped_resource_counts: Mapped[dict[str, int]] = mapped_column(
+        JSON, nullable=False, default=dict
+    )
+    cohort_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+
+    resources: Mapped[list["FhirResource"]] = relationship(
+        back_populates="persona", cascade="all, delete-orphan"
+    )
+
+
+class Invite(Base):
+    """A clinician-issued invite link: single use, tied to one persona and role."""
+
+    __tablename__ = "invites"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    token: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
+    persona_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    role: Mapped[str] = mapped_column(String(50), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    redeemed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class Session(Base):
+    """A server-side session issued by redeeming an invite link or a persona pick."""
+
+    __tablename__ = "sessions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    token: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
+    persona_id: Mapped[str] = mapped_column(String(50), nullable=False)
+    role: Mapped[str] = mapped_column(String(50), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class FhirResource(Base):
+    """One supported FHIR resource ingested from a persona's bundle, always synthetic (NFR-008)."""
+
+    __tablename__ = "fhir_resources"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    resource_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    # Where the entry came from: the supplied FHIR bundle ("record") or, in a later
+    # story, a claims feed ("claim"). This story only ever produces "record" entries.
+    source: Mapped[str] = mapped_column(String(16), nullable=False, default="record")
+    synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+    persona: Mapped["Persona"] = relationship(back_populates="resources")

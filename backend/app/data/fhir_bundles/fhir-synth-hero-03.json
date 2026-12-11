@@ -1,0 +1,31 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "meta": {
+    "tag": [
+      {"system": "https://dataset.example/synthetic", "code": "SYNTHETIC", "display": "Synthetic data, no real patient"}
+    ]
+  },
+  "entry": [
+    {"resource": {"resourceType": "Patient", "id": "synth-hero-03-patient", "meta": {"tag": [{"code": "SYNTHETIC"}]}, "name": [{"text": "Synthetic Hero Three"}], "gender": "unknown", "birthDate": "1988-03-22"}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-03-encounter-1", "status": "finished", "class": {"code": "AMB"}}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-03-encounter-2", "status": "finished", "class": {"code": "AMB"}}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-03-encounter-3", "status": "finished", "class": {"code": "AMB"}}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-03-encounter-4", "status": "finished", "class": {"code": "AMB"}}},
+    {"resource": {"resourceType": "Condition", "id": "synth-hero-03-condition-1", "code": {"text": "Synthetic condition 1"}}},
+    {"resource": {"resourceType": "Condition", "id": "synth-hero-03-condition-2", "code": {"text": "Synthetic condition 2"}}},
+    {"resource": {"resourceType": "Condition", "id": "synth-hero-03-condition-3", "code": {"text": "Synthetic condition 3"}}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-03-observation-1", "status": "final", "code": {"text": "Synthetic observation 1"}}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-03-observation-2", "status": "final", "code": {"text": "Synthetic observation 2"}}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-03-observation-3", "status": "final", "code": {"text": "Synthetic observation 3"}}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-03-observation-4", "status": "final", "code": {"text": "Synthetic observation 4"}}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-03-observation-5", "status": "final", "code": {"text": "Synthetic observation 5"}}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-03-observation-6", "status": "final", "code": {"text": "Synthetic observation 6"}}},
+    {"resource": {"resourceType": "MedicationRequest", "id": "synth-hero-03-medication-1", "status": "active", "intent": "order"}},
+    {"resource": {"resourceType": "MedicationRequest", "id": "synth-hero-03-medication-2", "status": "active", "intent": "order"}},
+    {"resource": {"resourceType": "Procedure", "id": "synth-hero-03-procedure-1", "status": "completed"}},
+    {"resource": {"resourceType": "DiagnosticReport", "id": "synth-hero-03-diagnosticreport-1", "status": "final"}},
+    {"resource": {"resourceType": "DiagnosticReport", "id": "synth-hero-03-diagnosticreport-2", "status": "final"}},
+    {"resource": {"resourceType": "DocumentReference", "id": "synth-hero-03-note-1", "status": "current", "type": {"text": "Clinical note 1"}}}
+  ]
+}
