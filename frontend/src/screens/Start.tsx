@@ -1,0 +1,146 @@
+// @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
+/* eslint-disable @typescript-eslint/no-unused-vars */
+import React from "react";
+
+import { Icons } from "@/lib/icons";
+import { brand } from "@/lib/brand";
+import { useNavigate } from "@/lib/navigate";
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const { Search } = Icons;
+
+const PRODUCT = "DiagnosAI 2";
+const SCREEN = "Start a Demo";
+const tint = (pct) => `color-mix(in srgb, ${brand.primaryColor} ${pct}%, ${brand.backgroundColor})`;
+
+const FILTERS = ["all", "ingested", "records only", "not loaded"];
+
+const PERSONAS = [
+  {
+    id: "synth-hero-01",
+    name: "Marisol Vega",
+    note: "synth-hero-01, opens the clinician view",
+    status: "ingested",
+    route: "case-summary",
+    view: "clinician",
+  },
+  {
+    id: "synth-hero-02",
+    name: "Dale Whitcomb",
+    note: "synth-hero-02, opens the clinician view",
+    status: "ingested",
+    route: "case-summary",
+    view: "clinician",
+  },
+  {
+    id: "synth-hero-03",
+    name: "Priya Raman",
+    note: "synth-hero-03, opens the clinician view",
+    status: "ingested",
+    route: "worklist",
+    view: "clinician",
+  },
+  {
+    id: "synth-hero-04",
+    name: "Tobias Lindqvist",
+    note: "synth-hero-04, opens the symptom intake",
+    status: "records only",
+    route: "intake",
+    view: "patient",
+  },
+  {
+    id: "synth-hero-05",
+    name: "Ava Delgado",
+    note: "synth-hero-05, opens the patient view",
+    status: "ingested",
+    route: "health-story",
+    view: "patient",
+  },
+  {
+    id: "synth-hero-06",
+    name: "Grant Mueller",
+    note: "synth-hero-06, opens the odyssey replay",
+    status: "not loaded",
+    route: "odyssey-replay",
+    view: "demo viewer",
+  },
+];
+
+export default function Screen() {
+  const navigate = useNavigate();
+  const [query, setQuery] = React.useState("");
+  const [filter, setFilter] = React.useState("all");
+  const cards = PERSONAS.filter(
+    (p) =>
+      (filter === "all" || p.status === filter) &&
+      (p.name.toLowerCase().includes(query.toLowerCase()) ||
+        p.id.toLowerCase().includes(query.toLowerCase()))
+  );
+
+  return (
+    <div className="space-y-7" style={{ color: brand.primaryColor, fontFamily: brand.fontBody }}>
+      <header className="flex items-end justify-between">
+        <div>
+          <h1 className="text-4xl italic" style={{ fontFamily: brand.fontHeading }}>{SCREEN}</h1>
+          <p className="mt-2 text-sm lowercase" style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}>
+            {cards.length} of 6 synthetic personas in {PRODUCT}, no real patient data
+          </p>
+        </div>
+        <input
+          aria-label="Search personas by name or cohort code"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="search personas…"
+          className="h-11 w-64 px-5 text-sm lowercase outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+          style={{ borderRadius: 999, border: 0, backgroundColor: tint(8), color: brand.primaryColor, outlineColor: brand.accentColor }}
+        />
+      </header>
+
+      <div className="flex gap-3">
+        {FILTERS.map((f) => (
+          <button
+            key={f}
+            type="button"
+            aria-pressed={filter === f}
+            onClick={() => setFilter(f)}
+            className="rounded-full px-4 py-1.5 text-xs lowercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+            style={filter === f
+              ? { backgroundColor: brand.accentColor, color: brand.backgroundColor, outlineColor: brand.primaryColor }
+              : { backgroundColor: tint(8), outlineColor: brand.accentColor }}
+          >
+            {f}
+          </button>
+        ))}
+      </div>
+
+      {cards.length === 0 ? (
+        <div className="px-8 py-10 text-center" style={{ backgroundColor: tint(5), borderRadius: 24 }}>
+          <h2 className="text-lg italic" style={{ fontFamily: brand.fontHeading }}>no persona matches that</h2>
+          <p className="mt-2 text-sm lowercase" style={{ color: brand.neutralColor }}>
+            the cohort holds synth-hero-01 through synth-hero-06. clear the search or choose “all”.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-3 gap-5">
+          {cards.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              aria-label={`Open the ${p.view} view for ${p.name}, ${p.id}`}
+              onClick={() => navigate(p.route)}
+              className="w-full overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
+              style={{ backgroundColor: tint(5), borderRadius: "130px 130px 24px 24px", outlineColor: brand.accentColor }}
+            >
+              <div className="h-20" style={{ backgroundColor: tint(12) }} aria-hidden="true" />
+              <div className="px-6 pb-6 pt-4 text-center">
+                <h2 className="text-lg italic" style={{ fontFamily: brand.fontHeading }}>{p.name}</h2>
+                <p className="mt-1 text-xs lowercase" style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}>{p.note}</p>
+                <span className="mt-3 inline-block rounded-full px-3 py-1 text-xs lowercase" style={{ backgroundColor: tint(10), color: brand.primaryColor }}>{p.status}</span>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
