@@ -259,6 +259,60 @@
         }
       }
     },
+    "/personas/{id}/timeline": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Read Timeline",
+        "description": "The persona's records, claims and intake answers merged into one date-ordered\ntimeline, each entry tagged by provenance, with a visible gap marking the point\nbefore which no records are reachable (AC-006, AC-007, AC-008).",
+        "operationId": "read_timeline_personas__id__timeline_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimelineResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/model/train": {
       "post": {
         "tags": [
@@ -501,6 +555,16 @@
         ],
         "title": "PersonaRole"
       },
+      "ProvenanceTag": {
+        "type": "string",
+        "enum": [
+          "Record",
+          "Insurance claim",
+          "You told us"
+        ],
+        "title": "ProvenanceTag",
+        "description": "The one provenance tag every timeline entry carries (AC-006)."
+      },
       "RedeemRequest": {
         "properties": {
           "inviteToken": {
@@ -584,6 +648,51 @@
         ],
         "title": "SkippedResourceCount",
         "description": "One unsupported FHIR resource type found in the bundle, and how many entries of it."
+      },
+      "TimelineEntry": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/ProvenanceTag"
+          },
+          "isGap": {
+            "type": "boolean",
+            "title": "Isgap",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "description",
+          "provenance"
+        ],
+        "title": "TimelineEntry",
+        "description": "One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the\nvisible gap marking the point before which no records are reachable (AC-008)."
+      },
+      "TimelineResponse": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "entries"
+        ],
+        "title": "TimelineResponse"
       },
       "TrainModelRequest": {
         "properties": {

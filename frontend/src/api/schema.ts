@@ -116,6 +116,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Timeline
+         * @description The persona's records, claims and intake answers merged into one date-ordered
+         *     timeline, each entry tagged by provenance, with a visible gap marking the point
+         *     before which no records are reachable (AC-006, AC-007, AC-008).
+         */
+        get: operations["read_timeline_personas__id__timeline_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model/train": {
         parameters: {
             query?: never;
@@ -236,6 +258,12 @@ export interface components {
          */
         PersonaRole: "patient" | "clinician";
         /**
+         * ProvenanceTag
+         * @description The one provenance tag every timeline entry carries (AC-006).
+         * @enum {string}
+         */
+        ProvenanceTag: "Record" | "Insurance claim" | "You told us";
+        /**
          * RedeemRequest
          * @description Either an invite token (clinician-issued link) or a persona pick (role required).
          */
@@ -266,6 +294,31 @@ export interface components {
             resourceType: string;
             /** Count */
             count: number;
+        };
+        /**
+         * TimelineEntry
+         * @description One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the
+         *     visible gap marking the point before which no records are reachable (AC-008).
+         */
+        TimelineEntry: {
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            /** Description */
+            description: string;
+            provenance: components["schemas"]["ProvenanceTag"];
+            /**
+             * Isgap
+             * @default false
+             */
+            isGap: boolean;
+        };
+        /** TimelineResponse */
+        TimelineResponse: {
+            /** Entries */
+            entries: components["schemas"]["TimelineEntry"][];
         };
         /**
          * TrainModelRequest
@@ -488,6 +541,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IngestSummaryResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_timeline_personas__id__timeline_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineResponse"];
                 };
             };
             /** @description Sign in first. */

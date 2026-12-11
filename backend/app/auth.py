@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from app.api_model import ApiModel
 from app.database import get_db
+from app.models import Session as SessionModel
 from app.models import User
 
 ADMIN_ROLE = "admin"
@@ -125,6 +126,29 @@ def current_user(
     if user is None:
         raise _refused()
     return user
+
+
+def current_identity(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    session: Annotated[Session, Depends(get_db)],
+) -> None:
+    """Gate for a route open to either a logged-in user (app/auth.py) or a persona
+    redeemed through POST /auth/redeem (an invite link or a persona pick). Neither
+    identity is returned: a route that needs the signed-in user uses `current_user`.
+    """
+    if credentials is None:
+        raise _refused()
+    try:
+        jwt.decode(credentials.credentials, _SECRET, algorithms=[_ALGORITHM])
+        return
+    except jwt.PyJWTError:
+        pass
+    now = datetime.now(UTC)
+    redeemed = session.scalars(
+        select(SessionModel).where(SessionModel.token == credentials.credentials)
+    ).first()
+    if redeemed is None or redeemed.expires_at < now:
+        raise _refused()
 
 
 @router.post("/login")

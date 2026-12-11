@@ -121,3 +121,26 @@ class IngestSummaryResponse(ApiModel):
     skipped: list[SkippedResourceCount]
     record_count: int
     claim_count: int
+
+
+class ProvenanceTag(StrEnum):
+    """The one provenance tag every timeline entry carries (AC-006)."""
+
+    RECORD = "Record"
+    INSURANCE_CLAIM = "Insurance claim"
+    YOU_TOLD_US = "You told us"
+
+
+class TimelineEntry(ApiModel):
+    """One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the
+    visible gap marking the point before which no records are reachable (AC-008).
+    """
+
+    date: datetime
+    description: str
+    provenance: ProvenanceTag
+    is_gap: bool = False
+
+
+class TimelineResponse(ApiModel):
+    entries: list[TimelineEntry]

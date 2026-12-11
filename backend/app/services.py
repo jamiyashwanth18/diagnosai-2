@@ -25,8 +25,10 @@ from app.schemas import (
     PersonaId,
     PersonaRead,
     PersonaRole,
+    ProvenanceTag,
     RedeemRequest,
     RedeemResponse,
+    TimelineEntry,
     TrainModelResponse,
 )
 
@@ -230,6 +232,121 @@ def ingest_summary(
         else:
             claim_count += count
     return by_resource_type, dict(persona.skipped_resource_counts or {}), record_count, claim_count
+
+
+# The FHIR field each supported resource type's timeline date comes from. Encounter's
+# date lives one level down, inside its period.
+_RECORD_DATE_FIELDS: dict[str, str] = {
+    "Condition": "recordedDate",
+    "Observation": "effectiveDateTime",
+    "MedicationRequest": "authoredOn",
+    "Procedure": "performedDateTime",
+    "DiagnosticReport": "effectiveDateTime",
+    "DocumentReference": "date",
+}
+
+# The plain description every timeline entry shows (AC-007), by resource type. A
+# resource with a human-authored text (Condition.code.text, Observation.code.text,
+# DocumentReference.type.text) uses that; the rest get a fixed label.
+_RECORD_DESCRIPTIONS: dict[str, str] = {
+    "Encounter": "Encounter",
+    "MedicationRequest": "Medication requested",
+    "Procedure": "Procedure performed",
+    "DiagnosticReport": "Diagnostic report",
+}
+
+_TEXT_DESCRIPTION_PATHS: dict[str, tuple[str, str]] = {
+    "Condition": ("code", "text"),
+    "Observation": ("code", "text"),
+    "DocumentReference": ("type", "text"),
+}
+
+
+def _parse_date(value: str) -> datetime:
+    """A FHIR or claims-file date or datetime string, always timezone-aware."""
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    parsed = datetime.fromisoformat(text)
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed
+
+
+def _record_date(resource: dict) -> datetime | None:
+    """The record-sourced resource's timeline date, or None if it carries none."""
+    resource_type = resource.get("resourceType", "")
+    if resource_type == "Encounter":
+        value = (resource.get("period") or {}).get("start")
+    else:
+        value = resource.get(_RECORD_DATE_FIELDS.get(resource_type, ""))
+    return _parse_date(value) if value else None
+
+
+def _record_description(resource: dict) -> str:
+    """The record-sourced resource's plain description (AC-007)."""
+    resource_type = resource.get("resourceType", "Record")
+    text_path = _TEXT_DESCRIPTION_PATHS.get(resource_type)
+    if text_path is not None:
+        section, field = text_path
+        text = (resource.get(section) or {}).get(field)
+        if text:
+            return text
+    return _RECORD_DESCRIPTIONS.get(resource_type, f"{resource_type} recorded")
+
+
+def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
+    """The persona's records and claims merged into one date-ordered timeline, each
+    entry tagged by provenance (AC-006, AC-007), with a visible gap entry marking the
+    point before which no records are reachable, when the persona has one (AC-008).
+
+    Intake answers merge the same way once a persona has any (ProvenanceTag.YOU_TOLD_US);
+    none is wired up to any persona yet, so none ever contributes an entry.
+    """
+    rows = session.scalars(select(FhirResource).where(FhirResource.persona_id == persona.id)).all()
+    entries: list[TimelineEntry] = []
+    for row in rows:
+        if row.source == CLAIM_SOURCE:
+            date_value = row.data.get("date")
+            if not date_value:
+                continue
+            code = row.data.get("code", "")
+            description = row.data.get("description", "")
+            entries.append(
+                TimelineEntry(
+                    date=_parse_date(date_value),
+                    description=f"{code}: {description}" if description else code,
+                    provenance=ProvenanceTag.INSURANCE_CLAIM,
+                )
+            )
+        else:
+            date_value = _record_date(row.data)
+            if date_value is None:
+                continue
+            entries.append(
+                TimelineEntry(
+                    date=date_value,
+                    description=_record_description(row.data),
+                    provenance=ProvenanceTag.RECORD,
+                )
+            )
+    entries.sort(key=lambda entry: entry.date)
+
+    if persona.records_reachable_from is not None:
+        gap_date = persona.records_reachable_from
+        insert_at = next(
+            (i for i, entry in enumerate(entries) if entry.date >= gap_date), len(entries)
+        )
+        entries.insert(
+            insert_at,
+            TimelineEntry(
+                date=gap_date,
+                description="No records are reachable before this point.",
+                provenance=ProvenanceTag.RECORD,
+                is_gap=True,
+            ),
+        )
+    return entries
 
 
 # Where the supplied labeled synthetic cohort (dataset v0.1) lives for training.

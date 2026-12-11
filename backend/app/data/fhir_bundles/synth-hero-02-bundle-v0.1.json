@@ -8,12 +8,12 @@
   },
   "entry": [
     {"resource": {"resourceType": "Patient", "id": "synth-hero-02-patient", "meta": {"tag": [{"code": "SYNTHETIC"}]}, "name": [{"text": "Synthetic Hero Two"}], "gender": "unknown", "birthDate": "1985-06-15"}},
-    {"resource": {"resourceType": "Encounter", "id": "synth-hero-02-encounter-1", "status": "finished", "class": {"code": "AMB"}}},
-    {"resource": {"resourceType": "Encounter", "id": "synth-hero-02-encounter-2", "status": "finished", "class": {"code": "AMB"}}},
-    {"resource": {"resourceType": "Condition", "id": "synth-hero-02-condition-1", "code": {"text": "Synthetic condition 1"}}},
-    {"resource": {"resourceType": "Observation", "id": "synth-hero-02-observation-1", "status": "final", "code": {"text": "Synthetic observation 1"}}},
-    {"resource": {"resourceType": "Observation", "id": "synth-hero-02-observation-2", "status": "final", "code": {"text": "Synthetic observation 2"}}},
-    {"resource": {"resourceType": "Observation", "id": "synth-hero-02-observation-3", "status": "final", "code": {"text": "Synthetic observation 3"}}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-02-encounter-1", "status": "finished", "class": {"code": "AMB"}, "period": {"start": "2022-06-05T09:00:00Z"}}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-02-encounter-2", "status": "finished", "class": {"code": "AMB"}, "period": {"start": "2022-08-15T09:00:00Z"}}},
+    {"resource": {"resourceType": "Condition", "id": "synth-hero-02-condition-1", "code": {"text": "Synthetic condition 1"}, "recordedDate": "2022-06-05"}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-02-observation-1", "status": "final", "code": {"text": "Synthetic observation 1"}, "effectiveDateTime": "2022-06-05T09:30:00Z"}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-02-observation-2", "status": "final", "code": {"text": "Synthetic observation 2"}, "effectiveDateTime": "2022-07-10T09:30:00Z"}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-02-observation-3", "status": "final", "code": {"text": "Synthetic observation 3"}, "effectiveDateTime": "2022-08-15T09:30:00Z"}},
     {"resource": {"resourceType": "FamilyMemberHistory", "id": "synth-hero-02-fmh-1", "status": "completed"}},
     {"resource": {"resourceType": "FamilyMemberHistory", "id": "synth-hero-02-fmh-2", "status": "completed"}}
   ]

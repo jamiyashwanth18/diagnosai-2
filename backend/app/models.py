@@ -38,6 +38,11 @@ class Persona(Base):
     cohort_code: Mapped[str] = mapped_column(String(100), nullable=False)
     display_name: Mapped[str] = mapped_column(String(255), nullable=False)
     is_synthetic: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # The point before which no records are reachable for this persona (AC-008). Null
+    # means the persona's whole history is reachable, so the timeline carries no gap.
+    records_reachable_from: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     resources: Mapped[list["FhirResource"]] = relationship(
         back_populates="persona", cascade="all, delete-orphan"
