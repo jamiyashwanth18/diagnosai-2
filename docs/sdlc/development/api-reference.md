@@ -5,13 +5,16 @@
 <!-- sdlc:auto:start endpoints -->
 | Method | Path | Handler | Source | Summary |
 |---|---|---|---|---|
-| POST | /auth/login | login | `backend/app/auth.py:130` | — |
-| GET | /auth/me | me | `backend/app/auth.py:138` | — |
-| POST | /auth/redeem | redeem | `backend/app/routers/auth.py:21` | — |
-| GET | /health | health | `backend/app/main.py:92` | Liveness probe, and the only route here that is not a stub. |
-| GET | /personas | list_personas | `backend/app/routers/personas.py:44` | The synthetic demo personas (synth-hero-01..06) for the persona-pick screen. |
-| POST | /personas/{id}/ingest | ingest_persona | `backend/app/routers/personas.py:50` | Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims. |
-| GET | /personas/{id}/ingest-summary | get_ingest_summary | `backend/app/routers/personas.py:59` | — |
+| POST | /auth/login | login | `backend/app/auth.py:172` | — |
+| POST | /auth/logout | logout | `backend/app/routers/auth.py:34` | — |
+| GET | /auth/me | me | `backend/app/auth.py:180` | — |
+| POST | /auth/redeem | redeem | `backend/app/routers/auth.py:24` | — |
+| GET | /health | health | `backend/app/main.py:93` | Liveness probe, and the only route here that is not a stub. |
+| POST | /model/train | train_model | `backend/app/routers/model.py:21` | — |
+| GET | /personas | list_personas | `backend/app/routers/personas.py:51` | The synthetic demo personas (synth-hero-01..06) for the persona-pick screen. |
+| POST | /personas/{id}/ingest | ingest_persona | `backend/app/routers/personas.py:57` | Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims. |
+| GET | /personas/{id}/ingest-summary | get_ingest_summary | `backend/app/routers/personas.py:66` | — |
+| GET | /personas/{id}/timeline | read_timeline | `backend/app/routers/personas.py:85` | The persona's records, claims and intake answers merged into one date-ordered |
 <!-- sdlc:auto:end endpoints -->
 
 <!-- sdlc:auto:start drift -->
@@ -22,11 +25,8 @@
 - GET /personas/{id}/intake
 - GET /personas/{id}/odyssey-replay
 - GET /personas/{id}/patient-update
-- GET /personas/{id}/timeline
 - GET /personas/{id}/visit-prep
 - GET /worklist
-- POST /auth/logout
-- POST /model/train
 - POST /personas/{id}/decision
 - POST /personas/{id}/intake/submit
 - POST /personas/{id}/share
@@ -40,5 +40,5 @@
 <!-- sdlc:auto:end drift -->
 
 <!-- sdlc:auto:start source -->
-Generated from commit `1caf399`
+Generated from commit `9dad842`
 <!-- sdlc:auto:end source -->
