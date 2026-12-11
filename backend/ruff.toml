@@ -1,0 +1,16 @@
+line-length = 100
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+# The formatter owns layout. A line it cannot shorten (a long string) is not a defect, and
+# no tool can fix it, so it must not fail Lint and format and send an agent after it.
+ignore = ["E501"]
+
+[lint.isort]
+# The migrations folder is called `alembic`, like the package it uses: without this the
+# import sorter takes the package for this project's own code.
+known-third-party = ["alembic"]
+
+[format]
+quote-style = "double"
