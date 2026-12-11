@@ -48,7 +48,15 @@ const CSS = `
 [data-skin] td,[data-skin] th{padding-top:var(--sk-cell, 0.625rem);padding-bottom:var(--sk-cell, 0.625rem)}
 `;
 
-export function BlockFrame({ skin, className, children }: { skin?: Skin; className?: string; children: React.ReactNode }) {
+export function BlockFrame({
+  skin,
+  className,
+  children,
+}: {
+  skin?: Skin;
+  className?: string;
+  children: React.ReactNode;
+}) {
   const s = skin ?? {};
   const vars: Record<string, string> = {};
   if (s.canvas) vars["--sk-canvas"] = s.canvas;
@@ -64,7 +72,11 @@ export function BlockFrame({ skin, className, children }: { skin?: Skin; classNa
     <div
       data-skin=""
       className={className}
-      style={{ fontFamily: "var(--brand-font-body)", ...(s.canvas ? { backgroundColor: s.canvas } : {}), ...vars }}
+      style={{
+        fontFamily: "var(--brand-font-body)",
+        ...(s.canvas ? { backgroundColor: s.canvas } : {}),
+        ...vars,
+      }}
     >
       <style>{CSS}</style>
       {children}

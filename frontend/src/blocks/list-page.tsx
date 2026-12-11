@@ -30,16 +30,37 @@ export interface ListPageProps {
 }
 
 export function ListPage(props: ListPageProps) {
-  const { title, recordNoun = "records", newLabel = "New record", columns, rows, statusKey, searchKeys = [], pageSize = 5, detailRoute, state, navigate } = props;
+  const {
+    title,
+    recordNoun = "records",
+    newLabel = "New record",
+    columns,
+    rows,
+    statusKey,
+    searchKeys = [],
+    pageSize = 5,
+    detailRoute,
+    state,
+    navigate,
+  } = props;
 
   return (
     <BlockFrame skin={props.skin} className="space-y-4 p-6">
       <header data-slot="page-header" className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold" style={{ fontFamily: "var(--brand-font-heading)" }}>{title}</h1>
-          <p className="text-sm text-slate-500">{rows.length} {recordNoun}</p>
+          <h1
+            className="text-2xl font-semibold"
+            style={{ fontFamily: "var(--brand-font-heading)" }}
+          >
+            {title}
+          </h1>
+          <p className="text-sm text-slate-500">
+            {rows.length} {recordNoun}
+          </p>
         </div>
-        <Button><Icons.Plus size={14} /> {newLabel}</Button>
+        <Button>
+          <Icons.Plus size={14} /> {newLabel}
+        </Button>
       </header>
       <DataTable
         columns={columns}
@@ -50,7 +71,9 @@ export function ListPage(props: ListPageProps) {
         selectable
         state={state}
         emptyText={`No ${recordNoun} yet`}
-        onRowClick={detailRoute && navigate ? (r) => navigate(detailRoute + String(r.id ?? "")) : undefined}
+        onRowClick={
+          detailRoute && navigate ? (r) => navigate(detailRoute + String(r.id ?? "")) : undefined
+        }
       />
     </BlockFrame>
   );

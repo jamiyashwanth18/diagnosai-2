@@ -5,8 +5,8 @@ import React from "react";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { api } from "@/api/client";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { Search } = Icons;
 
 const PRODUCT = "DiagnosAI 2";
@@ -70,19 +70,49 @@ export default function Screen() {
   const navigate = useNavigate();
   const [query, setQuery] = React.useState("");
   const [filter, setFilter] = React.useState("all");
+  const [ingestingId, setIngestingId] = React.useState(null);
+  const [summaries, setSummaries] = React.useState({});
+
+  async function loadPersona(p) {
+    setIngestingId(p.id);
+    setSummaries((s) => ({ ...s, [p.id]: null }));
+    const { error: ingestError } = await api.POST("/personas/{id}/ingest", {
+      params: { path: { id: p.id } },
+    });
+    if (ingestError) {
+      setIngestingId(null);
+      setSummaries((s) => ({ ...s, [p.id]: { error: true } }));
+      return;
+    }
+    const { data, error: summaryError } = await api.GET("/personas/{id}/ingest-summary", {
+      params: { path: { id: p.id } },
+    });
+    setIngestingId(null);
+    if (summaryError || !data) {
+      setSummaries((s) => ({ ...s, [p.id]: { error: true } }));
+      return;
+    }
+    setSummaries((s) => ({ ...s, [p.id]: { data } }));
+  }
+
   const cards = PERSONAS.filter(
     (p) =>
       (filter === "all" || p.status === filter) &&
       (p.name.toLowerCase().includes(query.toLowerCase()) ||
-        p.id.toLowerCase().includes(query.toLowerCase()))
+        p.id.toLowerCase().includes(query.toLowerCase())),
   );
 
   return (
     <div className="space-y-7" style={{ color: brand.primaryColor, fontFamily: brand.fontBody }}>
       <header className="flex items-end justify-between">
         <div>
-          <h1 className="text-4xl italic" style={{ fontFamily: brand.fontHeading }}>{SCREEN}</h1>
-          <p className="mt-2 text-sm lowercase" style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}>
+          <h1 className="text-4xl italic" style={{ fontFamily: brand.fontHeading }}>
+            {SCREEN}
+          </h1>
+          <p
+            className="mt-2 text-sm lowercase"
+            style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
+          >
             {cards.length} of 6 synthetic personas in {PRODUCT}, no real patient data
           </p>
         </div>
@@ -92,7 +122,13 @@ export default function Screen() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="search personas…"
           className="h-11 w-64 px-5 text-sm lowercase outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-          style={{ borderRadius: 999, border: 0, backgroundColor: tint(8), color: brand.primaryColor, outlineColor: brand.accentColor }}
+          style={{
+            borderRadius: 999,
+            border: 0,
+            backgroundColor: tint(8),
+            color: brand.primaryColor,
+            outlineColor: brand.accentColor,
+          }}
         />
       </header>
 
@@ -104,9 +140,15 @@ export default function Screen() {
             aria-pressed={filter === f}
             onClick={() => setFilter(f)}
             className="rounded-full px-4 py-1.5 text-xs lowercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
-            style={filter === f
-              ? { backgroundColor: brand.accentColor, color: brand.backgroundColor, outlineColor: brand.primaryColor }
-              : { backgroundColor: tint(8), outlineColor: brand.accentColor }}
+            style={
+              filter === f
+                ? {
+                    backgroundColor: brand.accentColor,
+                    color: brand.backgroundColor,
+                    outlineColor: brand.primaryColor,
+                  }
+                : { backgroundColor: tint(8), outlineColor: brand.accentColor }
+            }
           >
             {f}
           </button>
@@ -114,8 +156,13 @@ export default function Screen() {
       </div>
 
       {cards.length === 0 ? (
-        <div className="px-8 py-10 text-center" style={{ backgroundColor: tint(5), borderRadius: 24 }}>
-          <h2 className="text-lg italic" style={{ fontFamily: brand.fontHeading }}>no persona matches that</h2>
+        <div
+          className="px-8 py-10 text-center"
+          style={{ backgroundColor: tint(5), borderRadius: 24 }}
+        >
+          <h2 className="text-lg italic" style={{ fontFamily: brand.fontHeading }}>
+            no persona matches that
+          </h2>
           <p className="mt-2 text-sm lowercase" style={{ color: brand.neutralColor }}>
             the cohort holds synth-hero-01 through synth-hero-06. clear the search or choose “all”.
           </p>
@@ -123,21 +170,101 @@ export default function Screen() {
       ) : (
         <div className="grid grid-cols-3 gap-5">
           {cards.map((p) => (
-            <button
+            <div
               key={p.id}
-              type="button"
-              aria-label={`Open the ${p.view} view for ${p.name}, ${p.id}`}
-              onClick={() => navigate(p.route)}
-              className="w-full overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 motion-reduce:transform-none motion-reduce:transition-none"
-              style={{ backgroundColor: tint(5), borderRadius: "130px 130px 24px 24px", outlineColor: brand.accentColor }}
+              className="w-full overflow-hidden transition-transform duration-150 hover:-translate-y-0.5 motion-reduce:transform-none motion-reduce:transition-none"
+              style={{ backgroundColor: tint(5), borderRadius: "130px 130px 24px 24px" }}
             >
-              <div className="h-20" style={{ backgroundColor: tint(12) }} aria-hidden="true" />
-              <div className="px-6 pb-6 pt-4 text-center">
-                <h2 className="text-lg italic" style={{ fontFamily: brand.fontHeading }}>{p.name}</h2>
-                <p className="mt-1 text-xs lowercase" style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}>{p.note}</p>
-                <span className="mt-3 inline-block rounded-full px-3 py-1 text-xs lowercase" style={{ backgroundColor: tint(10), color: brand.primaryColor }}>{p.status}</span>
+              <button
+                type="button"
+                aria-label={`Open the ${p.view} view for ${p.name}, ${p.id}`}
+                onClick={() => navigate(p.route)}
+                className="w-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                style={{ outlineColor: brand.accentColor }}
+              >
+                <div className="h-20" style={{ backgroundColor: tint(12) }} aria-hidden="true" />
+                <div className="px-6 pt-4 text-center">
+                  <h2 className="text-lg italic" style={{ fontFamily: brand.fontHeading }}>
+                    {p.name}
+                  </h2>
+                  <p
+                    className="mt-1 text-xs lowercase"
+                    style={{ color: brand.neutralColor, fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {p.note}
+                  </p>
+                  <span
+                    className="mt-3 inline-block rounded-full px-3 py-1 text-xs lowercase"
+                    style={{ backgroundColor: tint(10), color: brand.primaryColor }}
+                  >
+                    {p.status}
+                  </span>
+                </div>
+              </button>
+              <div className="px-6 pb-6 pt-3 text-center">
+                <button
+                  type="button"
+                  aria-label={`Load the ${p.name} persona, ${p.id}`}
+                  onClick={() => loadPersona(p)}
+                  disabled={ingestingId === p.id}
+                  className="rounded-full px-4 py-1.5 text-xs lowercase focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-50"
+                  style={{
+                    backgroundColor: brand.accentColor,
+                    color: brand.backgroundColor,
+                    outlineColor: brand.primaryColor,
+                  }}
+                >
+                  {ingestingId === p.id ? "loading persona…" : "load persona"}
+                </button>
+                {summaries[p.id] && (
+                  <div
+                    role="status"
+                    className="mt-3 rounded-2xl px-4 py-3 text-left text-xs lowercase"
+                    style={{ backgroundColor: tint(10), color: brand.primaryColor }}
+                  >
+                    {summaries[p.id].error ? (
+                      <p>
+                        could not load {p.name}. the supported resources may still be ingested; try
+                        again.
+                      </p>
+                    ) : (
+                      <>
+                        <p className="font-semibold">
+                          synthetic data — no real patient identifiers
+                        </p>
+                        <ul
+                          className="mt-2 space-y-1"
+                          style={{ fontVariantNumeric: "tabular-nums" }}
+                        >
+                          {Object.entries(summaries[p.id].data.byResourceType).map(
+                            ([type, count]) => (
+                              <li key={type}>
+                                {count} {type} loaded
+                              </li>
+                            ),
+                          )}
+                        </ul>
+                        {summaries[p.id].data.skipped.length > 0 && (
+                          <ul
+                            className="mt-2 space-y-1"
+                            style={{
+                              color: brand.neutralColor,
+                              fontVariantNumeric: "tabular-nums",
+                            }}
+                          >
+                            {summaries[p.id].data.skipped.map((s) => (
+                              <li key={s.resourceType}>
+                                {s.count} {s.resourceType} skipped, not supported
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
-            </button>
+            </div>
           ))}
         </div>
       )}

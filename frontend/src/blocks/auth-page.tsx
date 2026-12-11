@@ -23,19 +23,36 @@ export interface AuthPageProps {
   navigate?: Navigate;
 }
 
-export function AuthPage({ product, tagline = "", providers = [], requireMfa = true, allowRegister = true, homeRoute, skin, navigate }: AuthPageProps) {
+export function AuthPage({
+  product,
+  tagline = "",
+  providers = [],
+  requireMfa = true,
+  allowRegister = true,
+  homeRoute,
+  skin,
+  navigate,
+}: AuthPageProps) {
   return (
     <BlockFrame skin={skin} className="flex min-h-[640px] items-center justify-center p-6">
       <div data-slot="auth-card" className="w-full max-w-md space-y-4">
         <header>
-          <p className="text-sm font-semibold" style={{ color: "var(--brand-primary)" }}>{product}</p>
-          {tagline ? <p className="text-sm" style={{ fontFamily: "var(--brand-font-heading)" }}>{tagline}</p> : null}
+          <p className="text-sm font-semibold" style={{ color: "var(--brand-primary)" }}>
+            {product}
+          </p>
+          {tagline ? (
+            <p className="text-sm" style={{ fontFamily: "var(--brand-font-heading)" }}>
+              {tagline}
+            </p>
+          ) : null}
         </header>
         <AuthForm
           providers={providers}
           requireMfa={requireMfa}
           allowRegister={allowRegister}
-          onDone={() => { if (homeRoute && navigate) navigate(homeRoute); }}
+          onDone={() => {
+            if (homeRoute && navigate) navigate(homeRoute);
+          }}
         />
       </div>
     </BlockFrame>

@@ -1,5 +1,5 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
-/* eslint-disable @typescript-eslint/no-unused-vars */
+
 import React from "react";
 
 import * as UI from "@/lib/ui";
@@ -7,9 +7,8 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const { Button, Badge } = UI;
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
+
 const { Check, ChevronRight, Clock, Edit, ArrowLeft, ArrowRight, AlertCircle, CheckCircle } = Icons;
 
 // Symptom Intake (route: intake) - DiagnosAI 2, Atrium direction.
@@ -181,7 +180,7 @@ export default function Screen() {
       setFieldError(
         q.type === "multi"
           ? "pick at least one before carrying on. there is no wrong answer here."
-          : "choose one answer to carry on, or step back to change an earlier one."
+          : "choose one answer to carry on, or step back to change an earlier one.",
       );
       return;
     }
@@ -235,9 +234,13 @@ export default function Screen() {
           </h1>
           <p className="mt-3 max-w-xl text-base leading-relaxed" style={{ color: rgba(ink, 0.78) }}>
             Seven questions, one at a time. About ten minutes. Your answers join your timeline
-            tagged <span className="whitespace-nowrap">You told us</span>, so nothing you say gets lost.
+            tagged <span className="whitespace-nowrap">You told us</span>, so nothing you say gets
+            lost.
           </p>
-          <p className="mt-3 flex items-center gap-2 text-sm lowercase" style={{ color: rgba(ink, 0.62) }}>
+          <p
+            className="mt-3 flex items-center gap-2 text-sm lowercase"
+            style={{ color: rgba(ink, 0.62) }}
+          >
             <Clock className="h-4 w-4" aria-hidden="true" />
             picking up where you left off. three answers were saved on 8 dec.
           </p>
@@ -253,7 +256,10 @@ export default function Screen() {
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
               <div className="flex-1">
                 <h2 className="text-base font-semibold">One answer has not reached us yet</h2>
-                <p className="mt-1 text-sm leading-relaxed lowercase" style={{ color: rgba(ink, 0.78) }}>
+                <p
+                  className="mt-1 text-sm leading-relaxed lowercase"
+                  style={{ color: rgba(ink, 0.78) }}
+                >
                   your night pain answer from 8 dec is still held on this device. the connection
                   dropped while it was saving. nothing was lost, and it only needs sending again.
                 </p>
@@ -278,7 +284,10 @@ export default function Screen() {
                 <p className="text-sm font-semibold" style={{ fontVariantNumeric: "tabular-nums" }}>
                   Question {index + 1} of {QUESTIONS.length}
                 </p>
-                <p className="text-sm lowercase" style={{ color: rgba(ink, 0.62), fontVariantNumeric: "tabular-nums" }}>
+                <p
+                  className="text-sm lowercase"
+                  style={{ color: rgba(ink, 0.62), fontVariantNumeric: "tabular-nums" }}
+                >
                   {answered} of {QUESTIONS.length} answered
                 </p>
               </div>
@@ -301,7 +310,12 @@ export default function Screen() {
                         }}
                         aria-current={current ? "step" : undefined}
                         aria-label={
-                          "Question " + (i + 1) + ", " + item.short + ", " + (done ? "answered" : "not answered yet")
+                          "Question " +
+                          (i + 1) +
+                          ", " +
+                          item.short +
+                          ", " +
+                          (done ? "answered" : "not answered yet")
                         }
                         className="flex h-11 w-11 items-center justify-center rounded-full text-sm font-semibold transition-transform duration-150 hover:scale-105 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
                         style={{
@@ -319,7 +333,11 @@ export default function Screen() {
               </ol>
             </nav>
 
-            <section key={q.key} className="atrium-rise px-6 pb-8 pt-14 sm:px-10 sm:pt-16" style={panelStyle}>
+            <section
+              key={q.key}
+              className="atrium-rise px-6 pb-8 pt-14 sm:px-10 sm:pt-16"
+              style={panelStyle}
+            >
               <fieldset className="w-full">
                 <legend className="mx-auto block max-w-md text-center">
                   <h2
@@ -348,7 +366,9 @@ export default function Screen() {
                           name={q.key}
                           value={opt.value}
                           checked={selected}
-                          onChange={() => (q.type === "multi" ? toggleMulti(opt.value) : pickSingle(opt.value))}
+                          onChange={() =>
+                            q.type === "multi" ? toggleMulti(opt.value) : pickSingle(opt.value)
+                          }
                           className="peer sr-only"
                         />
                         <span
@@ -399,7 +419,11 @@ export default function Screen() {
                 }}
                 disabled={index === 0}
                 className="min-h-12 rounded-full px-6 text-sm font-semibold disabled:opacity-40"
-                style={{ backgroundColor: "transparent", color: ink, boxShadow: "inset 0 0 0 1px " + hairline }}
+                style={{
+                  backgroundColor: "transparent",
+                  color: ink,
+                  boxShadow: "inset 0 0 0 1px " + hairline,
+                }}
               >
                 <ArrowLeft className="mr-2 inline h-4 w-4" aria-hidden="true" />
                 Back
@@ -415,30 +439,39 @@ export default function Screen() {
                 {phase === "saving"
                   ? "adding to your timeline..."
                   : index === QUESTIONS.length - 1
-                  ? "Add my answers to my timeline"
-                  : "Save and continue"}
-                {phase === "saving" ? null : <ArrowRight className="ml-2 inline h-4 w-4" aria-hidden="true" />}
+                    ? "Add my answers to my timeline"
+                    : "Save and continue"}
+                {phase === "saving" ? null : (
+                  <ArrowRight className="ml-2 inline h-4 w-4" aria-hidden="true" />
+                )}
               </Button>
             </div>
 
             <p className="mt-6 text-sm lowercase" style={{ color: rgba(ink, 0.62) }}>
-              you can stop at any point. every answer is saved as you go, and you will come back to the
-              first question you have not answered.
+              you can stop at any point. every answer is saved as you go, and you will come back to
+              the first question you have not answered.
             </p>
           </>
         ) : (
           <section className="atrium-rise px-6 pb-8 pt-14 sm:px-10 sm:pt-16" style={panelStyle}>
             <div className="text-center">
-              <CheckCircle className="mx-auto h-8 w-8" style={{ color: accent }} aria-hidden="true" />
+              <CheckCircle
+                className="mx-auto h-8 w-8"
+                style={{ color: accent }}
+                aria-hidden="true"
+              />
               <h2
                 className="mt-4 text-2xl leading-snug sm:text-[28px]"
                 style={{ fontFamily: brand.fontHeading, fontStyle: "italic" }}
               >
                 All seven answers are on your timeline
               </h2>
-              <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed lowercase" style={{ color: rgba(ink, 0.7) }}>
-                added {TODAY.toLowerCase()} and tagged you told us, so your clinician can see what you
-                told us next to what the records say.
+              <p
+                className="mx-auto mt-3 max-w-md text-sm leading-relaxed lowercase"
+                style={{ color: rgba(ink, 0.7) }}
+              >
+                added {TODAY.toLowerCase()} and tagged you told us, so your clinician can see what
+                you told us next to what the records say.
               </p>
             </div>
 
@@ -456,7 +489,10 @@ export default function Screen() {
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
-                    <span className="text-sm" style={{ color: rgba(ink, 0.6), fontVariantNumeric: "tabular-nums" }}>
+                    <span
+                      className="text-sm"
+                      style={{ color: rgba(ink, 0.6), fontVariantNumeric: "tabular-nums" }}
+                    >
                       {TODAY}
                     </span>
                     <Badge
@@ -487,7 +523,11 @@ export default function Screen() {
                   setIndex(0);
                 }}
                 className="min-h-12 rounded-full px-6 text-sm font-semibold"
-                style={{ backgroundColor: "transparent", color: ink, boxShadow: "inset 0 0 0 1px " + hairline }}
+                style={{
+                  backgroundColor: "transparent",
+                  color: ink,
+                  boxShadow: "inset 0 0 0 1px " + hairline,
+                }}
               >
                 <Edit className="mr-2 inline h-4 w-4" aria-hidden="true" />
                 Change an answer

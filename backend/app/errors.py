@@ -1,0 +1,20 @@
+"""Error codes the generated routes return.
+
+One constant per error: its HTTP status and the message raised when it occurs. A route
+raises it with `HTTPException(*ERROR)` and documents it with
+`responses={ERROR.status_code: {"description": ERROR.detail}}`, so the code that raises
+the error and the OpenAPI document that describes it never drift apart.
+"""
+
+from typing import NamedTuple
+
+from fastapi import status
+
+
+class ApiError(NamedTuple):
+    status_code: int
+    detail: str
+
+
+NOT_SIGNED_IN = ApiError(status.HTTP_401_UNAUTHORIZED, "Sign in first.")
+PERSONA_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Persona not found.")

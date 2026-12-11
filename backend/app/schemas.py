@@ -30,3 +30,29 @@ class UserRead(ApiModel):
     id: str
     email: str
     role: str
+
+
+class IngestResponse(ApiModel):
+    """What POST /personas/{id}/ingest returns once the pipeline is enqueued."""
+
+    job_id: str
+    status: str
+
+
+class SkippedResourceCount(ApiModel):
+    """One unsupported FHIR resource type found in the bundle, and how many entries of it."""
+
+    resource_type: str
+    count: int
+
+
+class IngestSummaryResponse(ApiModel):
+    """What GET /personas/{id}/ingest-summary returns: counts by resource type, the
+    unsupported resources skipped, and record- vs claim-sourced entries counted
+    separately.
+    """
+
+    by_resource_type: dict[str, int]
+    skipped: list[SkippedResourceCount]
+    record_count: int
+    claim_count: int
