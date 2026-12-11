@@ -74,6 +74,9 @@ class Session(Base):
     role: Mapped[str] = mapped_column(String(50), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # Set once the session is ended by sign-out (AC-061); a revoked session is refused
+    # exactly like an expired one.
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class FhirResource(Base):

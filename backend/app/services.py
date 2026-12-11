@@ -63,6 +63,31 @@ def _issue_session(db: Session, *, persona_id: PersonaId, role: PersonaRole) -> 
     return RedeemResponse(token=token, role=role, persona_id=persona_id, expires_at=expires_at)
 
 
+def get_active_session(db: Session, token: str) -> SessionModel | None:
+    """The session for this token, or None once it has expired (AC-060) or been
+    revoked by sign-out (AC-061). Either way it is treated exactly as if it had
+    never been issued: the caller must re-enter through an invite link or persona
+    pick to get a new one.
+    """
+    record = db.scalars(select(SessionModel).where(SessionModel.token == token)).first()
+    if record is None or record.revoked_at is not None or record.expires_at < datetime.now(UTC):
+        return None
+    return record
+
+
+def revoke_session(db: Session, token: str) -> bool:
+    """End the active session for this token (AC-061). True when one was revoked;
+    False when the token names no active session, so the caller never resets an
+    already-expired or already-revoked session's clock.
+    """
+    record = get_active_session(db, token)
+    if record is None:
+        return False
+    record.revoked_at = datetime.now(UTC)
+    db.flush()
+    return True
+
+
 def redeem(db: Session, body: RedeemRequest) -> RedeemResponse:
     """Turn a clinician invite link or a demo persona pick into a server-side session."""
     if body.invite_token:

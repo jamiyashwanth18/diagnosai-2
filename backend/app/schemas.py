@@ -52,6 +52,12 @@ class RedeemResponse(ApiModel):
     expires_at: datetime
 
 
+class LogoutResponse(ApiModel):
+    """What POST /auth/logout returns once the current session's token is revoked."""
+
+    revoked: bool
+
+
 class PersonaRead(ApiModel):
     id: PersonaId
     cohort_code: str
