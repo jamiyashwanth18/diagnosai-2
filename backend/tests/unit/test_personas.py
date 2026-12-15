@@ -40,7 +40,7 @@ def test_ac011_fetch_intake_lists_every_question_with_options_and_why_we_ask(
     assert [q.key for q in intake.questions] == [q.key for q in services.INTAKE_QUESTIONS]
     assert all(q.why_we_ask and q.options for q in intake.questions)
     assert intake.answers == {}
-    assert intake.resume_key == "symptom_onset"
+    assert intake.resume_key == "morning_stiffness_duration"
 
 
 def test_ac012_saving_an_answer_saves_it_and_advances_the_resume_point(
@@ -48,13 +48,15 @@ def test_ac012_saving_an_answer_saves_it_and_advances_the_resume_point(
 ) -> None:
     persona = _persona(db_session)
 
-    result = services.save_intake_answer(db_session, persona, "symptom_onset", "3 weeks ago")
+    result = services.save_intake_answer(
+        db_session, persona, "morning_stiffness_duration", "More than 60 minutes"
+    )
 
     assert result.saved is True
-    assert result.next_question_key == "pain_location"
+    assert result.next_question_key == "night_pain"
     intake = services.get_intake(db_session, persona)
-    assert intake.answers["symptom_onset"] == "3 weeks ago"
-    assert intake.resume_key == "pain_location"
+    assert intake.answers["morning_stiffness_duration"] == "More than 60 minutes"
+    assert intake.resume_key == "night_pain"
 
 
 def test_ac012_saving_an_answer_for_an_unknown_question_is_rejected(
@@ -72,40 +74,78 @@ def test_ac012_resaving_an_answered_question_does_not_duplicate_it(
     db_session: Session,
 ) -> None:
     persona = _persona(db_session)
-    services.save_intake_answer(db_session, persona, "symptom_onset", "3 weeks ago")
+    services.save_intake_answer(db_session, persona, "morning_stiffness_duration", "Yes")
 
-    services.save_intake_answer(db_session, persona, "symptom_onset", "1 month ago")
+    services.save_intake_answer(db_session, persona, "morning_stiffness_duration", "No")
 
     intake = services.get_intake(db_session, persona)
-    assert intake.answers["symptom_onset"] == "1 month ago"
-    assert list(intake.answers.values()).count("1 month ago") == 1
+    assert intake.answers["morning_stiffness_duration"] == "No"
+    assert list(intake.answers.values()).count("No") == 1
 
 
 def test_ac013_resuming_returns_saved_answers_and_the_first_unanswered_question(
     db_session: Session,
 ) -> None:
     persona = _persona(db_session)
-    services.save_intake_answer(db_session, persona, "symptom_onset", "3 weeks ago")
-    services.save_intake_answer(db_session, persona, "pain_location", "Lower back")
+    services.save_intake_answer(db_session, persona, "morning_stiffness_duration", "Yes")
+    services.save_intake_answer(db_session, persona, "night_pain", "Yes")
 
     intake = services.get_intake(db_session, persona)
 
-    assert intake.answers["symptom_onset"] == "3 weeks ago"
-    assert intake.answers["pain_location"] == "Lower back"
-    assert intake.resume_key == "pain_severity"
+    assert intake.answers["morning_stiffness_duration"] == "Yes"
+    assert intake.answers["night_pain"] == "Yes"
+    assert intake.resume_key == "exercise_response"
 
 
-def test_ac012_submitting_tags_each_answer_onto_the_timeline_as_you_told_us(
+def test_ac015_submitting_tags_each_answer_onto_the_timeline_as_you_told_us(
     db_session: Session,
 ) -> None:
     persona = _persona(db_session)
-    services.save_intake_answer(db_session, persona, "symptom_onset", "3 weeks ago")
+    for question in services.INTAKE_QUESTIONS:
+        services.save_intake_answer(db_session, persona, question.key, "3 weeks ago")
 
     result = services.submit_intake(db_session, persona)
 
     assert result.completed is True
-    assert result.added_entries == 1
+    assert result.added_entries == len(services.INTAKE_QUESTIONS)
     entries = services.get_timeline(db_session, persona)
     intake_entries = [e for e in entries if e.provenance.value == "You told us"]
-    assert len(intake_entries) == 1
-    assert "3 weeks ago" in intake_entries[0].description
+    assert len(intake_entries) == len(services.INTAKE_QUESTIONS)
+    assert all("3 weeks ago" in entry.description for entry in intake_entries)
+
+
+def test_ac015_submitting_an_incomplete_intake_is_rejected(db_session: Session) -> None:
+    persona = _persona(db_session)
+    services.save_intake_answer(db_session, persona, "morning_stiffness_duration", "Yes")
+
+    with pytest.raises(HTTPException) as exc_info:
+        services.submit_intake(db_session, persona)
+
+    assert exc_info.value.status_code == 400
+    entries = services.get_timeline(db_session, persona)
+    assert not [e for e in entries if e.provenance.value == "You told us"]
+
+
+def test_ac014_intake_covers_every_symptom_pattern_topic(db_session: Session) -> None:
+    persona = _persona(db_session)
+
+    intake = services.get_intake(db_session, persona)
+
+    keys = {q.key for q in intake.questions}
+    assert {
+        "morning_stiffness_duration",
+        "night_pain",
+        "exercise_response",
+        "nsaid_response",
+        "alternating_buttock_pain",
+        "family_history",
+        "body_map",
+    } <= keys
+
+
+def test_ac014_body_map_question_is_the_last_question(db_session: Session) -> None:
+    persona = _persona(db_session)
+
+    intake = services.get_intake(db_session, persona)
+
+    assert intake.questions[-1].key == "body_map"

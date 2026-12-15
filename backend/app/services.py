@@ -18,7 +18,12 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from xgboost import XGBClassifier
 
-from app.errors import INTAKE_QUESTION_NOT_FOUND, INVITE_INVALID, MODEL_NOT_TRAINED
+from app.errors import (
+    INTAKE_INCOMPLETE,
+    INTAKE_QUESTION_NOT_FOUND,
+    INVITE_INVALID,
+    MODEL_NOT_TRAINED,
+)
 from app.models import FhirResource, IntakeAnswer, Invite, ModelArtifact, Persona, RiskResult
 from app.models import Session as SessionModel
 from app.schemas import (
@@ -157,43 +162,51 @@ INTAKE_RESOURCE_TYPE = "Intake"
 # options are suggestions, not a closed set PUT validates against.
 INTAKE_QUESTIONS: list[IntakeQuestion] = [
     IntakeQuestion(
-        key="symptom_onset",
-        prompt="When did your symptoms first start?",
-        why_we_ask="Knowing how long you've had symptoms helps your care team see how your condition has changed over time.",
+        key="morning_stiffness_duration",
+        prompt="How long does your morning stiffness usually last?",
+        why_we_ask="Morning stiffness lasting over 30 minutes is a hallmark inflammatory-back-pain signal not always captured in your records.",
         options=[
-            IntakeOption(value="less_than_a_week", label="Less than a week ago"),
-            IntakeOption(value="one_to_four_weeks", label="1-4 weeks ago"),
-            IntakeOption(value="one_to_six_months", label="1-6 months ago"),
-            IntakeOption(value="more_than_six_months", label="More than 6 months ago"),
+            IntakeOption(value="none", label="No morning stiffness"),
+            IntakeOption(value="less_than_30_minutes", label="Less than 30 minutes"),
+            IntakeOption(value="30_to_60_minutes", label="30 to 60 minutes"),
+            IntakeOption(value="more_than_60_minutes", label="More than 60 minutes"),
         ],
     ),
     IntakeQuestion(
-        key="pain_location",
-        prompt="Where do you feel the pain?",
-        why_we_ask="The location of your pain helps narrow down which part of your body to focus on.",
+        key="night_pain",
+        prompt="Does your pain wake you in the second half of the night?",
+        why_we_ask="Pain that wakes you at night is a pattern that points toward an inflammatory, rather than mechanical, cause.",
         options=[
-            IntakeOption(value="lower_back", label="Lower back"),
-            IntakeOption(value="upper_back", label="Upper back"),
-            IntakeOption(value="neck", label="Neck"),
-            IntakeOption(value="hips", label="Hips"),
-            IntakeOption(value="knees", label="Knees"),
-            IntakeOption(value="other", label="Somewhere else"),
+            IntakeOption(value="yes", label="Yes"),
+            IntakeOption(value="no", label="No"),
+            IntakeOption(value="not_sure", label="Not sure"),
         ],
     ),
     IntakeQuestion(
-        key="pain_severity",
-        prompt="How severe is the pain right now?",
-        why_we_ask="Severity helps your care team gauge how much the pain is affecting your daily life.",
+        key="exercise_response",
+        prompt="Does your pain improve with exercise or movement?",
+        why_we_ask="Pain that improves with movement (rather than rest) is a classic inflammatory-back-pain signal.",
         options=[
-            IntakeOption(value="mild", label="Mild"),
-            IntakeOption(value="moderate", label="Moderate"),
-            IntakeOption(value="severe", label="Severe"),
+            IntakeOption(value="yes", label="Yes"),
+            IntakeOption(value="no", label="No"),
+            IntakeOption(value="not_sure", label="Not sure"),
         ],
     ),
     IntakeQuestion(
-        key="morning_stiffness",
-        prompt="Do you have stiffness in the morning that lasts more than 30 minutes?",
-        why_we_ask="Prolonged morning stiffness is a detail not always captured in your records, and it can point to specific conditions.",
+        key="nsaid_response",
+        prompt="If you have taken an NSAID (such as ibuprofen or naproxen) for this pain, how much did it help?",
+        why_we_ask="A marked response to NSAIDs is a well-known inflammatory-back-pain signal your records may not capture.",
+        options=[
+            IntakeOption(value="marked_relief", label="Marked relief"),
+            IntakeOption(value="some_relief", label="Some relief"),
+            IntakeOption(value="no_relief", label="No relief"),
+            IntakeOption(value="have_not_tried", label="Haven't tried one"),
+        ],
+    ),
+    IntakeQuestion(
+        key="alternating_buttock_pain",
+        prompt="Does your pain alternate between the left and right buttock?",
+        why_we_ask="Alternating buttock pain is a specific pattern linked to inflammatory back pain.",
         options=[
             IntakeOption(value="yes", label="Yes"),
             IntakeOption(value="no", label="No"),
@@ -202,12 +215,26 @@ INTAKE_QUESTIONS: list[IntakeQuestion] = [
     ),
     IntakeQuestion(
         key="family_history",
-        prompt="Does anyone in your family have an autoimmune or joint condition?",
-        why_we_ask="Family history is not always in your records and can help your care team weigh possible causes.",
+        prompt="Does anyone in your family have axSpA, uveitis, psoriasis or inflammatory bowel disease (IBD)?",
+        why_we_ask="Family history of axSpA, uveitis, psoriasis or IBD is not always in your records and can help your care team weigh possible causes.",
         options=[
             IntakeOption(value="yes", label="Yes"),
             IntakeOption(value="no", label="No"),
             IntakeOption(value="not_sure", label="Not sure"),
+        ],
+    ),
+    IntakeQuestion(
+        key="body_map",
+        prompt="Mark on the body map everywhere you feel pain.",
+        why_we_ask="A body map captures exactly where your pain is, including patterns like alternating sides that a single location can miss.",
+        options=[
+            IntakeOption(value="lower_back", label="Lower back"),
+            IntakeOption(value="upper_back", label="Upper back"),
+            IntakeOption(value="neck", label="Neck"),
+            IntakeOption(value="left_buttock", label="Left buttock"),
+            IntakeOption(value="right_buttock", label="Right buttock"),
+            IntakeOption(value="hips", label="Hips"),
+            IntakeOption(value="other", label="Somewhere else"),
         ],
     ),
 ]
@@ -508,9 +535,13 @@ def save_intake_answer(
 
 def submit_intake(session: Session, persona: Persona) -> IntakeSubmitResponse:
     """Finalize the intake: add each saved answer to the timeline tagged "You told us"
-    and confirm completion.
+    and confirm completion (AC-015). Raises INTAKE_INCOMPLETE when any intake question
+    has not yet been answered.
     """
     rows = session.scalars(select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)).all()
+    answered_keys = {row.question_key for row in rows}
+    if any(question.key not in answered_keys for question in INTAKE_QUESTIONS):
+        raise HTTPException(*INTAKE_INCOMPLETE)
     now = datetime.now(UTC)
     added = 0
     for row in rows:

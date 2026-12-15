@@ -476,7 +476,7 @@
           "Personas"
         ],
         "summary": "Submit Intake",
-        "description": "Finalize the intake: add each saved answer to the timeline tagged 'You told us'\nand confirm completion.",
+        "description": "Finalize the intake: add each saved answer to the timeline tagged 'You told us'\nand confirm completion. Raises INTAKE_INCOMPLETE when a required question has not\nyet been answered (AC-015).",
         "operationId": "submit_intake_personas__id__intake_submit_post",
         "security": [
           {
@@ -510,6 +510,9 @@
           },
           "404": {
             "description": "Persona not found."
+          },
+          "400": {
+            "description": "Answer every intake question before submitting."
           },
           "422": {
             "description": "Validation Error",

@@ -212,7 +212,8 @@ export interface paths {
         /**
          * Submit Intake
          * @description Finalize the intake: add each saved answer to the timeline tagged 'You told us'
-         *     and confirm completion.
+         *     and confirm completion. Raises INTAKE_INCOMPLETE when a required question has not
+         *     yet been answered (AC-015).
          */
         post: operations["submit_intake_personas__id__intake_submit_post"];
         delete?: never;
@@ -916,6 +917,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["IntakeSubmitResponse"];
                 };
+            };
+            /** @description Answer every intake question before submitting. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Sign in first. */
             401: {

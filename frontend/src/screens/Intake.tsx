@@ -10,7 +10,20 @@ const INTAKE_PERSONA_ID = "synth-hero-04";
 
 type IntakeQuestion = components["schemas"]["IntakeQuestion"];
 
-type Status = "loading" | "error" | "ready";
+type Status = "loading" | "error" | "ready" | "submitting" | "submit-error" | "done";
+
+// The question whose answer is a pain location: shown as a body map (AC-014) rather
+// than a plain options list. Known option values are placed on the diagram; any other
+// option the backend adds still shows as a plain choice beneath it.
+const BODY_MAP_QUESTION_KEY = "pain_location";
+
+const BODY_MAP_POSITIONS: Record<string, { top: string; left: string }> = {
+  neck: { top: "8%", left: "50%" },
+  upper_back: { top: "28%", left: "50%" },
+  lower_back: { top: "50%", left: "50%" },
+  hips: { top: "64%", left: "50%" },
+  knees: { top: "86%", left: "50%" },
+};
 
 function findResumeIndex(
   questions: IntakeQuestion[],
@@ -33,7 +46,20 @@ export default function Screen() {
   const [selected, setSelected] = React.useState("");
   const [fieldError, setFieldError] = React.useState("");
   const [saving, setSaving] = React.useState(false);
-  const [allAnswered, setAllAnswered] = React.useState(false);
+  const [addedEntries, setAddedEntries] = React.useState(0);
+
+  const submitIntake = React.useCallback(async () => {
+    setStatus("submitting");
+    const { data, error } = await api.POST("/personas/{id}/intake/submit", {
+      params: { path: { id: INTAKE_PERSONA_ID } },
+    });
+    if (error || !data) {
+      setStatus("submit-error");
+      return;
+    }
+    setAddedEntries(data.addedEntries);
+    setStatus("done");
+  }, []);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -52,13 +78,16 @@ export default function Screen() {
       setAnswers(data.answers);
       setIndex(resumeIndex);
       setSelected(data.answers[data.questions[resumeIndex]?.key ?? ""] ?? "");
-      setAllAnswered(data.resumeKey === null && data.questions.length > 0);
+      if (data.resumeKey === null && data.questions.length > 0) {
+        await submitIntake();
+        return;
+      }
       setStatus("ready");
     })();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [submitIntake]);
 
   const question = questions[index];
 
@@ -100,10 +129,10 @@ export default function Screen() {
         return;
       }
     }
-    setAllAnswered(true);
+    await submitIntake();
   };
 
-  if (status === "loading") {
+  if (status === "loading" || status === "submitting") {
     return (
       <div className="mx-auto w-full max-w-md px-5 py-10">
         <p>Loading your symptom check-in...</p>
@@ -119,14 +148,41 @@ export default function Screen() {
     );
   }
 
-  if (allAnswered || !question) {
+  if (status === "submit-error") {
     return (
       <div className="mx-auto w-full max-w-md px-5 py-10">
-        <h1 className="text-2xl font-semibold">Your symptom check-in</h1>
-        <p className="mt-4">You have answered every question. Thank you.</p>
+        <p>We could not submit your symptom check-in. Try again.</p>
+        <Button type="button" className="mt-4" onClick={submitIntake}>
+          Try again
+        </Button>
       </div>
     );
   }
+
+  if (status === "done") {
+    return (
+      <div className="mx-auto w-full max-w-md px-5 py-10">
+        <h1 className="text-2xl font-semibold">Your symptom check-in is complete</h1>
+        <p className="mt-4">Thank you for answering every question.</p>
+        <p className="mt-2 text-sm text-slate-600">
+          We added {addedEntries} {addedEntries === 1 ? "answer" : "answers"} to your timeline, each
+          tagged &ldquo;You told us&rdquo;.
+        </p>
+      </div>
+    );
+  }
+
+  if (!question) {
+    return null;
+  }
+
+  const isBodyMap = question.key === BODY_MAP_QUESTION_KEY;
+  const mappedOptions = isBodyMap
+    ? question.options.filter((opt) => BODY_MAP_POSITIONS[opt.value])
+    : [];
+  const unmappedOptions = isBodyMap
+    ? question.options.filter((opt) => !BODY_MAP_POSITIONS[opt.value])
+    : question.options;
 
   return (
     <div className="mx-auto w-full max-w-md px-5 py-10">
@@ -142,8 +198,40 @@ export default function Screen() {
           {question.whyWeAsk}
         </p>
 
+        {isBodyMap ? (
+          <div
+            data-testid="body-map"
+            className="relative mx-auto mt-6 h-80 w-48 rounded-[40%] border-2 border-slate-300 bg-slate-50"
+          >
+            {mappedOptions.map((opt) => {
+              const pos = BODY_MAP_POSITIONS[opt.value];
+              const isSelected = selected === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  data-testid={`body-map-${opt.value}`}
+                  aria-label={opt.label}
+                  aria-pressed={isSelected}
+                  style={{ top: pos.top, left: pos.left }}
+                  className={
+                    "absolute -translate-x-1/2 -translate-y-1/2 rounded-full border px-2 py-1 text-xs whitespace-nowrap " +
+                    (isSelected ? "border-slate-900 bg-slate-900 text-white" : "bg-white")
+                  }
+                  onClick={() => {
+                    setSelected(opt.value);
+                    setFieldError("");
+                  }}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
         <fieldset className="mt-6 space-y-2">
-          {question.options.map((opt) => (
+          {unmappedOptions.map((opt) => (
             <label key={opt.value} className="flex items-center gap-3 rounded-md border p-3">
               <input
                 type="radio"

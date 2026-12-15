@@ -17,6 +17,7 @@ from app import services
 from app.auth import current_identity
 from app.database import get_db
 from app.errors import (
+    INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
     MODEL_NOT_TRAINED,
     NOT_SIGNED_IN,
@@ -55,6 +56,11 @@ _INGEST_ERROR_RESPONSES = {
 _INTAKE_ANSWER_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
     INTAKE_QUESTION_NOT_FOUND.status_code: {"description": INTAKE_QUESTION_NOT_FOUND.detail},
+}
+
+_INTAKE_SUBMIT_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    INTAKE_INCOMPLETE.status_code: {"description": INTAKE_INCOMPLETE.detail},
 }
 
 
@@ -144,10 +150,11 @@ def save_intake_answer(
     return result
 
 
-@router.post("/{id}/intake/submit", responses=_ERROR_RESPONSES)
+@router.post("/{id}/intake/submit", responses=_INTAKE_SUBMIT_ERROR_RESPONSES)
 def submit_intake(id: str, session: Annotated[Session, Depends(get_db)]) -> IntakeSubmitResponse:
     """Finalize the intake: add each saved answer to the timeline tagged 'You told us'
-    and confirm completion.
+    and confirm completion. Raises INTAKE_INCOMPLETE when a required question has not
+    yet been answered (AC-015).
     """
     persona = _get_persona(session, id)
     result = run_submit_intake(session, persona)
