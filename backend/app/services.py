@@ -18,15 +18,26 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from xgboost import XGBClassifier
 
+from app import llm
 from app.errors import (
     INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
 )
-from app.models import FhirResource, IntakeAnswer, Invite, ModelArtifact, Persona, RiskResult
+from app.models import (
+    FhirResource,
+    ImagingFinding,
+    IntakeAnswer,
+    Invite,
+    ModelArtifact,
+    Persona,
+    RiskResult,
+)
 from app.models import Session as SessionModel
 from app.schemas import (
+    ImagingEvidenceDirection,
+    ImagingEvidenceItem,
     IntakeAnswerResponse,
     IntakeOption,
     IntakeQuestion,
@@ -308,6 +319,124 @@ def _parse_claims(session: Session, persona: Persona) -> dict[str, int]:
     return skipped
 
 
+# A radiology report entry's resource type (SUPPORTED_RESOURCE_TYPES label) and the
+# FHIR field its report text lives in (AC-026).
+RADIOLOGY_REPORT_TYPE = "DiagnosticReport"
+_REPORT_TEXT_FIELD = "conclusion"
+
+
+def _report_text(resource: dict) -> str | None:
+    """This radiology report entry's free text, or None when it carries none (not
+    every DiagnosticReport is a radiology report with interpretable text).
+    """
+    text = resource.get(_REPORT_TEXT_FIELD)
+    return text.strip() if isinstance(text, str) and text.strip() else None
+
+
+def interpret_imaging(session: Session, persona: Persona) -> None:
+    """Interpret every radiology report entry this persona has that has not already
+    been interpreted (AC-026): read its report text via the hosted LLM and store the
+    extracted sacroiliitis/erosion findings as evidence linked to that report entry.
+
+    When no hosted LLM API key is configured, scoring must still complete using the
+    remaining signals (AC-027, NFR-009): a row recording the missing interpretation is
+    stored instead of calling the LLM, and `llm_available` is False rather than the
+    finding being silently treated as negative.
+    """
+    reports = session.scalars(
+        select(FhirResource).where(
+            FhirResource.persona_id == persona.id,
+            FhirResource.resource_type == RADIOLOGY_REPORT_TYPE,
+        )
+    ).all()
+    already_interpreted = set(
+        session.scalars(
+            select(ImagingFinding.report_resource_id).where(ImagingFinding.persona_id == persona.id)
+        ).all()
+    )
+    now = datetime.now(UTC)
+    for report in reports:
+        if report.id in already_interpreted:
+            continue
+        report_text = _report_text(report.data)
+        if report_text is None:
+            continue
+        if not llm.is_configured():
+            session.add(
+                ImagingFinding(
+                    id=str(uuid4()),
+                    persona_id=persona.id,
+                    report_resource_id=report.id,
+                    findings={},
+                    llm_available=False,
+                    cited_text=None,
+                    weighs_against_axspa=None,
+                    created_at=now,
+                )
+            )
+            continue
+        interpretation = llm.interpret_report_text(report_text)
+        session.add(
+            ImagingFinding(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                report_resource_id=report.id,
+                findings={
+                    "sclerosis_pattern": interpretation.sclerosis_pattern,
+                    "erosions_present": interpretation.erosions_present,
+                    "bone_marrow_edema": interpretation.bone_marrow_edema,
+                    "summary": interpretation.summary,
+                },
+                llm_available=True,
+                cited_text=report_text,
+                weighs_against_axspa=interpretation.weighs_against_axspa,
+                created_at=now,
+            )
+        )
+    session.flush()
+
+
+def get_imaging_evidence(session: Session, persona: Persona) -> list[ImagingEvidenceItem]:
+    """This persona's interpreted imaging findings assembled as evidence (AC-026),
+    including the evidence-against items a look-alike pattern produces (AC-028). A
+    report whose interpretation is missing because no LLM API key was configured is
+    still listed, with `llmAvailable` False and no direction, rather than being
+    dropped or counted as negative (AC-027).
+    """
+    rows = session.scalars(
+        select(ImagingFinding)
+        .where(ImagingFinding.persona_id == persona.id)
+        .order_by(ImagingFinding.created_at)
+    ).all()
+    items: list[ImagingEvidenceItem] = []
+    for row in rows:
+        if not row.llm_available:
+            items.append(
+                ImagingEvidenceItem(
+                    report_entry_id=row.report_resource_id,
+                    llm_available=False,
+                    direction=None,
+                    summary="No hosted LLM API key is configured, so this radiology "
+                    "report was not read. Scoring finished on the remaining signals.",
+                )
+            )
+            continue
+        direction = (
+            ImagingEvidenceDirection.AGAINST
+            if row.weighs_against_axspa
+            else ImagingEvidenceDirection.FOR
+        )
+        items.append(
+            ImagingEvidenceItem(
+                report_entry_id=row.report_resource_id,
+                llm_available=True,
+                direction=direction,
+                summary=row.findings.get("summary", ""),
+            )
+        )
+    return items
+
+
 def ingest_persona_bundle(session: Session, persona: Persona) -> None:
     """Parse the persona's FHIR bundle alone and record the confirmed counts."""
     skipped = _parse_bundle(session, persona)
@@ -333,6 +462,7 @@ def ingest_persona(session: Session, persona: Persona) -> None:
     persona.skipped_resource_counts = skipped
     persona.ingested_at = datetime.now(UTC)
     session.flush()
+    interpret_imaging(session, persona)
     score_persona(session, persona)
 
 

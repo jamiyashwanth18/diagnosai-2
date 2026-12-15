@@ -203,3 +203,23 @@ class IntakeSubmitResponse(ApiModel):
 
     completed: bool
     added_entries: int
+
+
+class ImagingEvidenceDirection(StrEnum):
+    """Which way one interpreted imaging finding weighs (AC-028)."""
+
+    FOR = "for"
+    AGAINST = "against"
+
+
+class ImagingEvidenceItem(ApiModel):
+    """One radiology report entry's assembled imaging evidence (AC-026, AC-028): the
+    hosted-LLM interpretation of its sacroiliitis and erosion detail, linked to the
+    report entry it came from. `direction` is null and `summary` reports the missing
+    interpretation when no LLM API key was configured when it ran (AC-027).
+    """
+
+    report_entry_id: str
+    llm_available: bool
+    direction: ImagingEvidenceDirection | None
+    summary: str

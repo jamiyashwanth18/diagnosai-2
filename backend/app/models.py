@@ -110,6 +110,29 @@ class IntakeAnswer(Base):
     answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ImagingFinding(Base):
+    """The hosted-LLM interpretation of one radiology report entry's imaging findings
+    (AC-026): sclerosis pattern, erosions, bone marrow edema. `llm_available` is False
+    when no LLM API key was configured at the time it was recorded (AC-027), in which
+    case `findings` is empty and the missing interpretation is reported rather than
+    treated as a negative finding. `weighs_against_axspa` is null unless the LLM ran
+    and is used to assemble the evidence-against list (AC-028).
+    """
+
+    __tablename__ = "imaging_findings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    report_resource_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("fhir_resources.id"), nullable=False
+    )
+    findings: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    llm_available: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    cited_text: Mapped[str | None] = mapped_column(String, nullable=True)
+    weighs_against_axspa: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class ModelArtifact(Base):
     """A boosted-tree model trained server-side on the labeled synthetic cohort
     (AC-018). `artifact_blob` is the serialized (joblib) trained estimator; the most

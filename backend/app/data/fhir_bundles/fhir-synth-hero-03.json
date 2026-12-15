@@ -24,7 +24,7 @@
     {"resource": {"resourceType": "MedicationRequest", "id": "synth-hero-03-medication-1", "status": "active", "intent": "order", "authoredOn": "2021-01-05T10:00:00Z"}},
     {"resource": {"resourceType": "MedicationRequest", "id": "synth-hero-03-medication-2", "status": "active", "intent": "order", "authoredOn": "2021-04-10T10:00:00Z"}},
     {"resource": {"resourceType": "Procedure", "id": "synth-hero-03-procedure-1", "status": "completed", "performedDateTime": "2021-03-09T11:00:00Z"}},
-    {"resource": {"resourceType": "DiagnosticReport", "id": "synth-hero-03-diagnosticreport-1", "status": "final", "effectiveDateTime": "2021-02-06T12:00:00Z"}},
+    {"resource": {"resourceType": "DiagnosticReport", "id": "synth-hero-03-diagnosticreport-1", "status": "final", "effectiveDateTime": "2021-02-06T12:00:00Z", "conclusion": "MRI pelvis: iliac-side-only sclerosis of the sacroiliac joints with no erosions and no bone marrow edema, more consistent with osteitis condensans ilii than sacroiliitis."}},
     {"resource": {"resourceType": "DiagnosticReport", "id": "synth-hero-03-diagnosticreport-2", "status": "final", "effectiveDateTime": "2021-06-12T12:00:00Z"}},
     {"resource": {"resourceType": "DocumentReference", "id": "synth-hero-03-note-1", "status": "current", "type": {"text": "Clinical note 1"}, "date": "2021-07-13T13:00:00Z"}}
   ]

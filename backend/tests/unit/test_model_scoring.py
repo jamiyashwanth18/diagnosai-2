@@ -25,7 +25,10 @@ def test_ac019_scoring_requires_a_trained_model(db_session: Session) -> None:
     assert excinfo.value.status_code == 400
 
 
-def test_ac019_ingest_fails_to_score_without_a_trained_model(db_session: Session) -> None:
+def test_ac019_ingest_fails_to_score_without_a_trained_model(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     persona = _persona(db_session)
 
     with pytest.raises(HTTPException) as excinfo:
@@ -34,7 +37,10 @@ def test_ac019_ingest_fails_to_score_without_a_trained_model(db_session: Session
     assert excinfo.value.status_code == 400
 
 
-def test_ac019_produces_a_score_for_the_ingested_patient(db_session: Session) -> None:
+def test_ac019_produces_a_score_for_the_ingested_patient(
+    db_session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     persona = _persona(db_session)
     services.train_model(db_session, "v0.1")
 
