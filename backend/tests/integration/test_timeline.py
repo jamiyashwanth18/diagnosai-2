@@ -6,6 +6,7 @@ description and tag a user reads, with a visible gap for a persona whose reachab
 records begin only part way through their history.
 """
 
+import json
 import re
 import time
 
@@ -240,3 +241,90 @@ def test_tc044_timeline_for_a_persona_with_full_reachable_history_has_no_gap_mar
     assert entries
 
     assert not any(entry.get("isGap") for entry in entries)
+
+
+def test_tc053_timeline_returns_date_description_and_provenance_for_every_entry(
+    auth_client: TestClient,
+) -> None:
+    persona_id = "synth-hero-01"
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
+    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
+    assert ingest_response.status_code == 200, ingest_response.text
+    _poll_ingest_summary_stable(auth_client, persona_id)
+
+    response = auth_client.get(f"/personas/{persona_id}/timeline")
+
+    assert response.status_code == 200, response.text
+    entries = response.json()["entries"]
+    assert entries
+
+    dates = [entry["date"] for entry in entries]
+    assert dates == sorted(dates)
+
+    allowed_provenance = {"Record", "Insurance claim", "You told us"}
+    for entry in entries:
+        assert entry.get("date")
+        assert entry.get("description")
+        assert entry["provenance"] in allowed_provenance
+
+
+def test_tc055_timeline_request_for_an_unknown_persona_is_rejected(
+    auth_client: TestClient,
+) -> None:
+    response = auth_client.get("/personas/does-not-exist-99/timeline")
+
+    assert response.status_code == 404
+
+
+def test_tc056_timeline_marks_an_unreachable_period_as_a_gap_and_carries_no_risk_data(
+    client: TestClient, auth_client: TestClient
+) -> None:
+    persona_id = "synth-hero-02"
+
+    redeem_response = client.post("/auth/redeem", json={"personaId": persona_id, "role": "patient"})
+    assert redeem_response.status_code == 200, redeem_response.text
+    assert redeem_response.json()["token"]
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
+    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
+    assert ingest_response.status_code == 200, ingest_response.text
+
+    summary = _poll_record_count_positive(auth_client, persona_id)
+    assert summary.get("recordCount", 0) > 0
+
+    timeline_response = auth_client.get(f"/personas/{persona_id}/timeline")
+    assert timeline_response.status_code == 200, timeline_response.text
+    body = timeline_response.json()
+    entries = body["entries"]
+    assert entries
+
+    # AC-010: the period before 2022-06-01 (this persona's seeded reachable-from date,
+    # see alembic/versions/0006_personas_reachable_from.py) is shown as a gap, with
+    # plain-language text, before any entry on or after that date.
+    gap_indexes = [index for index, entry in enumerate(entries) if entry.get("isGap")]
+    assert gap_indexes, entries
+    for index in gap_indexes:
+        assert entries[index].get("description"), entries[index]
+
+    on_or_after_indexes = [
+        index for index, entry in enumerate(entries) if entry["date"] >= "2022-06-01"
+    ]
+    assert on_or_after_indexes, entries
+    assert gap_indexes[0] < on_or_after_indexes[0]
+
+    # NFR-006: no entry carries any field beyond date, description, provenance and
+    # isGap, and no risk score, risk tier or disease name appears anywhere in the
+    # response, structurally or in its free text.
+    assert set(body.keys()) == {"entries"}
+    allowed_entry_fields = {"date", "description", "provenance", "isGap"}
+    for entry in entries:
+        assert set(entry.keys()) <= allowed_entry_fields, entry
+
+    response_text = json.dumps(body).lower()
+    for forbidden in ("risk score", "risk tier", "risktier", "riskscore", "likely disease"):
+        assert forbidden not in response_text, response_text
