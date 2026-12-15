@@ -16,17 +16,29 @@ from sqlalchemy.orm import Session
 from app import services
 from app.auth import current_identity
 from app.database import get_db
-from app.errors import MODEL_NOT_TRAINED, NOT_SIGNED_IN, PERSONA_NOT_FOUND
+from app.errors import (
+    INTAKE_QUESTION_NOT_FOUND,
+    MODEL_NOT_TRAINED,
+    NOT_SIGNED_IN,
+    PERSONA_NOT_FOUND,
+)
 from app.models import Persona
 from app.schemas import (
     IngestResponse,
     IngestSummaryResponse,
+    IntakeAnswerRequest,
+    IntakeAnswerResponse,
+    IntakeResponse,
+    IntakeSubmitResponse,
     PersonaRead,
     SkippedResourceCount,
     TimelineResponse,
 )
+from app.services import get_intake as run_get_intake
 from app.services import get_timeline, ingest_summary
 from app.services import ingest_persona as run_ingest_persona
+from app.services import save_intake_answer as run_save_intake_answer
+from app.services import submit_intake as run_submit_intake
 
 router = APIRouter(prefix="/personas", tags=["Personas"], dependencies=[Depends(current_identity)])
 
@@ -38,6 +50,11 @@ _ERROR_RESPONSES = {
 _INGEST_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
     MODEL_NOT_TRAINED.status_code: {"description": MODEL_NOT_TRAINED.detail},
+}
+
+_INTAKE_ANSWER_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    INTAKE_QUESTION_NOT_FOUND.status_code: {"description": INTAKE_QUESTION_NOT_FOUND.detail},
 }
 
 
@@ -101,3 +118,38 @@ def read_timeline(id: str, session: Annotated[Session, Depends(get_db)]) -> Time
         for entry in entries
     ]
     return TimelineResponse(entries=displayed_entries)
+
+
+@router.get("/{id}/intake", responses=_ERROR_RESPONSES)
+def get_intake(id: str, session: Annotated[Session, Depends(get_db)]) -> IntakeResponse:
+    """The symptom intake questions, each with its answer options and 'why we ask'
+    explanation, plus the patient's saved answers and the first unanswered question to
+    resume at (AC-011, AC-013).
+    """
+    persona = _get_persona(session, id)
+    return run_get_intake(session, persona)
+
+
+@router.put("/{id}/intake/{question_key}", responses=_INTAKE_ANSWER_ERROR_RESPONSES)
+def save_intake_answer(
+    id: str,
+    question_key: str,
+    body: IntakeAnswerRequest,
+    session: Annotated[Session, Depends(get_db)],
+) -> IntakeAnswerResponse:
+    """Save a single intake answer as the patient moves forward (AC-012)."""
+    persona = _get_persona(session, id)
+    result = run_save_intake_answer(session, persona, question_key, body.answer_value)
+    session.commit()
+    return result
+
+
+@router.post("/{id}/intake/submit", responses=_ERROR_RESPONSES)
+def submit_intake(id: str, session: Annotated[Session, Depends(get_db)]) -> IntakeSubmitResponse:
+    """Finalize the intake: add each saved answer to the timeline tagged 'You told us'
+    and confirm completion.
+    """
+    persona = _get_persona(session, id)
+    result = run_submit_intake(session, persona)
+    session.commit()
+    return result

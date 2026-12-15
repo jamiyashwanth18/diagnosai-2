@@ -343,6 +343,187 @@
         }
       }
     },
+    "/personas/{id}/intake": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Intake",
+        "description": "The symptom intake questions, each with its answer options and 'why we ask'\nexplanation, plus the patient's saved answers and the first unanswered question to\nresume at (AC-011, AC-013).",
+        "operationId": "get_intake_personas__id__intake_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas/{id}/intake/{question_key}": {
+      "put": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Save Intake Answer",
+        "description": "Save a single intake answer as the patient moves forward (AC-012).",
+        "operationId": "save_intake_answer_personas__id__intake__question_key__put",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "question_key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Question Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IntakeAnswerRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeAnswerResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Intake question not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas/{id}/intake/submit": {
+      "post": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Submit Intake",
+        "description": "Finalize the intake: add each saved answer to the timeline tagged 'You told us'\nand confirm completion.",
+        "operationId": "submit_intake_personas__id__intake_submit_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IntakeSubmitResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/model/train": {
       "post": {
         "tags": [
@@ -505,6 +686,153 @@
         ],
         "title": "IngestSummaryResponse",
         "description": "What GET /personas/{id}/ingest-summary returns: counts by resource type, the\nunsupported resources skipped, and record- vs claim-sourced entries counted\nseparately."
+      },
+      "IntakeAnswerRequest": {
+        "properties": {
+          "answerValue": {
+            "type": "string",
+            "title": "Answervalue"
+          }
+        },
+        "type": "object",
+        "required": [
+          "answerValue"
+        ],
+        "title": "IntakeAnswerRequest",
+        "description": "PUT /personas/{id}/intake/{question_key}: the patient's answer to that question."
+      },
+      "IntakeAnswerResponse": {
+        "properties": {
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          },
+          "nextQuestionKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nextquestionkey"
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved",
+          "nextQuestionKey"
+        ],
+        "title": "IntakeAnswerResponse",
+        "description": "What PUT /personas/{id}/intake/{question_key} returns once the answer is saved\n(AC-012): whether it saved, and the next unanswered question's key, if any."
+      },
+      "IntakeOption": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "IntakeOption",
+        "description": "One selectable answer option of an intake question."
+      },
+      "IntakeQuestion": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt"
+          },
+          "whyWeAsk": {
+            "type": "string",
+            "title": "Whyweask"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/IntakeOption"
+            },
+            "type": "array",
+            "title": "Options"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "prompt",
+          "whyWeAsk",
+          "options"
+        ],
+        "title": "IntakeQuestion",
+        "description": "One symptom intake question (AC-011): its prompt, its answer options and a\nshort 'why we ask' explanation shown alongside it."
+      },
+      "IntakeResponse": {
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/IntakeQuestion"
+            },
+            "type": "array",
+            "title": "Questions"
+          },
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Answers"
+          },
+          "resumeKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resumekey"
+          }
+        },
+        "type": "object",
+        "required": [
+          "questions",
+          "answers",
+          "resumeKey"
+        ],
+        "title": "IntakeResponse",
+        "description": "What GET /personas/{id}/intake returns: every question in order, the patient's\nsaved answers so far, and the key of the first unanswered question to resume at\n(AC-011, AC-013)."
+      },
+      "IntakeSubmitResponse": {
+        "properties": {
+          "completed": {
+            "type": "boolean",
+            "title": "Completed"
+          },
+          "addedEntries": {
+            "type": "integer",
+            "title": "Addedentries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "completed",
+          "addedEntries"
+        ],
+        "title": "IntakeSubmitResponse",
+        "description": "What POST /personas/{id}/intake/submit returns: whether the intake completed, and\nhow many answers were added to the timeline, each tagged 'You told us'."
       },
       "LoginRequest": {
         "properties": {

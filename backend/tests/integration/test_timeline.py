@@ -214,6 +214,204 @@ def test_tc043_timeline_shows_a_visible_gap_before_the_earliest_reachable_record
     assert gap_indexes[0] < on_or_after_indexes[0]
 
 
+def test_tc038_merged_timeline_is_date_ordered_with_one_provenance_tag_per_entry(
+    client: TestClient, auth_client: TestClient
+) -> None:
+    persona_id = "synth-hero-01"
+
+    redeem_response = client.post("/auth/redeem", json={"personaId": persona_id, "role": "patient"})
+    assert redeem_response.status_code == 200, redeem_response.text
+    redeem_body = redeem_response.json()
+    assert redeem_body["token"]
+    assert redeem_body["role"] == "patient"
+    assert redeem_body["personaId"] == persona_id
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
+    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
+    assert ingest_response.status_code == 200, ingest_response.text
+    ingest_body = ingest_response.json()
+    assert ingest_body["jobId"]
+    assert ingest_body["status"] == "queued"
+
+    summary = _poll_ingest_summary_stable(auth_client, persona_id)
+    assert summary.get("recordCount", 0) > 0
+    assert summary.get("claimCount", 0) > 0
+
+    intake_response = auth_client.get(f"/personas/{persona_id}/intake")
+    assert intake_response.status_code == 200, intake_response.text
+    questions = intake_response.json()["questions"]
+    assert questions
+
+    answer_response = auth_client.put(
+        f"/personas/{persona_id}/intake/symptom_onset",
+        json={"answerValue": "Lower back pain started in 2021"},
+    )
+    assert answer_response.status_code == 200, answer_response.text
+    assert answer_response.json()["saved"] is True
+
+    submit_response = auth_client.post(f"/personas/{persona_id}/intake/submit")
+    assert submit_response.status_code == 200, submit_response.text
+    submit_body = submit_response.json()
+    assert submit_body["completed"] is True
+    assert submit_body["addedEntries"] > 0
+
+    timeline_response = auth_client.get(f"/personas/{persona_id}/timeline")
+    assert timeline_response.status_code == 200, timeline_response.text
+    entries = timeline_response.json()["entries"]
+    assert entries
+
+    dates = [entry["date"] for entry in entries]
+    assert dates == sorted(dates)
+
+    allowed_provenance = {"Record", "Insurance claim", "You told us"}
+    for entry in entries:
+        assert entry["provenance"] in allowed_provenance
+
+
+def test_tc059_fetch_intake_returns_first_question_with_explanation_and_options(
+    auth_client: TestClient,
+) -> None:
+    persona_id = "synth-hero-02"
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
+    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
+    assert ingest_response.status_code == 200, ingest_response.text
+    _poll_record_count_positive(auth_client, persona_id)
+
+    response = auth_client.get(f"/personas/{persona_id}/intake")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["questions"]
+    for question in body["questions"]:
+        assert question["key"]
+        assert question["prompt"]
+        assert question["whyWeAsk"]
+        assert question["options"]
+    assert body["answers"] == {}
+    assert body["resumeKey"] == "symptom_onset"
+
+
+def test_tc060_fetch_intake_for_an_unknown_persona_is_rejected(
+    auth_client: TestClient,
+) -> None:
+    response = auth_client.get("/personas/unknown-persona-999/intake")
+
+    assert response.status_code == 404
+
+
+def test_tc062_answering_a_question_saves_it_and_advances_resume_point(
+    auth_client: TestClient,
+) -> None:
+    persona_id = "synth-hero-02"
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
+    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
+    assert ingest_response.status_code == 200, ingest_response.text
+    _poll_record_count_positive(auth_client, persona_id)
+
+    answer_response = auth_client.put(
+        f"/personas/{persona_id}/intake/symptom_onset",
+        json={"answerValue": "3 weeks ago"},
+    )
+
+    assert answer_response.status_code == 200, answer_response.text
+    answer_body = answer_response.json()
+    assert answer_body["saved"] is True
+    assert answer_body["nextQuestionKey"] == "pain_location"
+
+    intake_response = auth_client.get(f"/personas/{persona_id}/intake")
+    assert intake_response.status_code == 200, intake_response.text
+    intake_body = intake_response.json()
+    assert intake_body["answers"]["symptom_onset"] == "3 weeks ago"
+    assert intake_body["resumeKey"] == "pain_location"
+
+
+def test_tc063_saving_an_answer_with_no_value_is_rejected(
+    auth_client: TestClient,
+) -> None:
+    persona_id = "synth-hero-02"
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
+    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
+    assert ingest_response.status_code == 200, ingest_response.text
+    _poll_record_count_positive(auth_client, persona_id)
+
+    response = auth_client.put(f"/personas/{persona_id}/intake/pain_location", json={})
+
+    assert response.status_code == 422
+
+
+def test_tc064_saving_an_answer_for_an_unknown_question_is_rejected(
+    auth_client: TestClient,
+) -> None:
+    persona_id = "synth-hero-02"
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
+    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
+    assert ingest_response.status_code == 200, ingest_response.text
+    _poll_record_count_positive(auth_client, persona_id)
+
+    response = auth_client.put(
+        f"/personas/{persona_id}/intake/not_a_real_question",
+        json={"answerValue": "yes"},
+    )
+
+    assert response.status_code == 404
+
+
+def test_tc066_fetch_intake_returns_saved_answers_and_correct_resume_point(
+    auth_client: TestClient,
+) -> None:
+    persona_id = "synth-hero-03"
+
+    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
+    assert train_response.status_code == 200, train_response.text
+
+    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
+    assert ingest_response.status_code == 200, ingest_response.text
+    _poll_record_count_positive(auth_client, persona_id)
+
+    intake_response = auth_client.get(f"/personas/{persona_id}/intake")
+    assert intake_response.status_code == 200, intake_response.text
+    questions_by_key = {q["key"]: q for q in intake_response.json()["questions"]}
+    assert "symptom_onset" in questions_by_key
+    assert "pain_location" in questions_by_key
+
+    symptom_onset_answer = questions_by_key["symptom_onset"]["options"][0]["value"]
+    pain_location_answer = questions_by_key["pain_location"]["options"][0]["value"]
+
+    first_answer = auth_client.put(
+        f"/personas/{persona_id}/intake/symptom_onset",
+        json={"answerValue": symptom_onset_answer},
+    )
+    assert first_answer.status_code == 200, first_answer.text
+
+    second_answer = auth_client.put(
+        f"/personas/{persona_id}/intake/pain_location",
+        json={"answerValue": pain_location_answer},
+    )
+    assert second_answer.status_code == 200, second_answer.text
+
+    response = auth_client.get(f"/personas/{persona_id}/intake")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["answers"]["symptom_onset"] == symptom_onset_answer
+    assert body["answers"]["pain_location"] == pain_location_answer
+    assert body["resumeKey"] == "pain_severity"
+
+
 def test_tc044_timeline_for_a_persona_with_full_reachable_history_has_no_gap_markers(
     client: TestClient, auth_client: TestClient
 ) -> None:

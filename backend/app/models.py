@@ -96,6 +96,20 @@ class FhirResource(Base):
     persona: Mapped["Persona"] = relationship(back_populates="resources")
 
 
+class IntakeAnswer(Base):
+    """One patient answer to one symptom intake question (AC-012), kept so the patient
+    can resume at the first unanswered question after leaving and returning (AC-013).
+    """
+
+    __tablename__ = "intake_answers"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    question_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    answer_value: Mapped[str] = mapped_column(String(1000), nullable=False)
+    answered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class ModelArtifact(Base):
     """A boosted-tree model trained server-side on the labeled synthetic cohort
     (AC-018). `artifact_blob` is the serialized (joblib) trained estimator; the most
