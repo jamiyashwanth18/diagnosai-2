@@ -3,6 +3,15 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 352ab73ced69 — 2026-12-15
+
+**Commit:** `352ab73`
+
+**Delivered:**
+- US-004: Patient view of their own merged health story
+- US-005: Complete a symptom intake one question per screen
+- US-006: Capture inflammatory-back-pain pattern, NSAID response, family history and body map
+
 ## 9dad84294d29 — 2026-12-11
 
 **Commit:** `9dad842`
