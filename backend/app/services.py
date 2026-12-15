@@ -8,7 +8,7 @@ import io
 import json
 import os
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -25,6 +25,7 @@ from app.errors import (
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
 )
+from app.models import CriteriaResult as CriteriaResultModel
 from app.models import (
     FhirResource,
     ImagingFinding,
@@ -36,6 +37,7 @@ from app.models import (
 )
 from app.models import Session as SessionModel
 from app.schemas import (
+    CriteriaResult,
     ImagingEvidenceDirection,
     ImagingEvidenceItem,
     IntakeAnswerResponse,
@@ -463,6 +465,7 @@ def ingest_persona(session: Session, persona: Persona) -> None:
     persona.ingested_at = datetime.now(UTC)
     session.flush()
     interpret_imaging(session, persona)
+    evaluate_criteria(session, persona)
     score_persona(session, persona)
 
 
@@ -539,8 +542,15 @@ def _record_date(resource: dict) -> datetime | None:
 
 
 def _record_description(resource: dict) -> str:
-    """The record-sourced resource's plain description (AC-007)."""
+    """The record-sourced resource's plain description (AC-007). A DiagnosticReport
+    with a conclusion uses that (so a finding like sacroiliitis is visible, not just
+    "Diagnostic report"); the rest fall back to their fixed or text-path description.
+    """
     resource_type = resource.get("resourceType", "Record")
+    if resource_type == "DiagnosticReport":
+        conclusion = resource.get("conclusion")
+        if conclusion:
+            return conclusion
     text_path = _TEXT_DESCRIPTION_PATHS.get(resource_type)
     if text_path is not None:
         section, field = text_path
@@ -569,6 +579,7 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
             description = row.data.get("description", "")
             entries.append(
                 TimelineEntry(
+                    id=row.id,
                     date=_parse_date(date_value),
                     description=f"{code}: {description}" if description else code,
                     provenance=ProvenanceTag.INSURANCE_CLAIM,
@@ -580,6 +591,7 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
                 continue
             entries.append(
                 TimelineEntry(
+                    id=row.id,
                     date=_parse_date(date_value),
                     description=row.data.get("description", ""),
                     provenance=ProvenanceTag.YOU_TOLD_US,
@@ -591,6 +603,7 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
                 continue
             entries.append(
                 TimelineEntry(
+                    id=row.id,
                     date=date_value,
                     description=_record_description(row.data),
                     provenance=ProvenanceTag.RECORD,
@@ -606,6 +619,7 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
         entries.insert(
             insert_at,
             TimelineEntry(
+                id=f"gap-{persona.id}",
                 date=gap_date,
                 description="No records are reachable before this point.",
                 provenance=ProvenanceTag.RECORD,
@@ -613,6 +627,197 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
             ),
         )
     return entries
+
+
+# The ASAS/SPARTAN rules engine (AC-016, AC-017): the full set of criteria this story
+# evaluates, in a fixed order so a persona's case summary always lists all of them, each
+# either met (with the timeline entries that satisfied it) or missing, so none is ever
+# silently omitted.
+ASAS_SPARTAN_AGE_LIMIT = 45
+
+CRITERIA_DEFINITIONS: list[tuple[str, str]] = [
+    (
+        "back_pain_before_45_with_asas_flag",
+        "Chronic back pain starting before age 45, with an ASAS flag",
+    ),
+    (
+        "sacroiliitis_on_imaging_with_spa_feature",
+        "Sacroiliitis on imaging, plus at least one SpA feature",
+    ),
+]
+
+# Timeline entry description keywords (case-insensitive) a criterion looks for. One
+# detector works for a Condition, an Observation, a DiagnosticReport finding or a "You
+# told us" intake answer alike, since every timeline entry already carries a plain
+# description (AC-007).
+_BACK_PAIN_KEYWORDS = ("back pain",)
+_ASAS_FLAG_KEYWORDS = ("psoriasis", "uveitis", "inflammatory bowel disease")
+_SACROILIITIS_KEYWORDS = ("sacroiliitis",)
+_SPA_FEATURE_KEYWORDS = ("marked relief", "some relief")
+
+
+def _mentions_any(description: str, keywords: tuple[str, ...]) -> bool:
+    lowered = description.lower()
+    return any(keyword in lowered for keyword in keywords)
+
+
+def _is_asas_flag(description: str) -> bool:
+    """HLA-B27 only counts as an ASAS flag when it is reported positive; the other
+    flags are reported as findings in themselves.
+    """
+    lowered = description.lower()
+    if "hla-b27" in lowered:
+        return "positive" in lowered
+    return _mentions_any(description, _ASAS_FLAG_KEYWORDS)
+
+
+def _patient_birth_date(session: Session, persona: Persona) -> date | None:
+    """The persona's own supplied birth date, parsed from its Patient resource, if any."""
+    patient = session.scalars(
+        select(FhirResource).where(
+            FhirResource.persona_id == persona.id, FhirResource.resource_type == "Patient"
+        )
+    ).first()
+    if patient is None:
+        return None
+    birth_date = patient.data.get("birthDate")
+    if not birth_date:
+        return None
+    return date.fromisoformat(birth_date)
+
+
+def _age_at(birth_date: date, at: datetime) -> int:
+    age = at.year - birth_date.year
+    if (at.month, at.day) < (birth_date.month, birth_date.day):
+        age -= 1
+    return age
+
+
+def evaluate_criteria(session: Session, persona: Persona) -> list[CriteriaResult]:
+    """Evaluate every defined ASAS/SPARTAN criterion against the persona's timeline
+    (AC-016): each is reported met, linked to the timeline entries that satisfied it, or
+    missing, so none is silently omitted (AC-017). Persists each result so the case
+    summary's criteria_results stay available between reads, even before the next ingest.
+    """
+    entries = [entry for entry in get_timeline(session, persona) if not entry.is_gap]
+    birth_date = _patient_birth_date(session, persona)
+
+    back_pain_entry = next(
+        (
+            entry
+            for entry in entries
+            if _mentions_any(entry.description, _BACK_PAIN_KEYWORDS)
+            and birth_date is not None
+            and _age_at(birth_date, entry.date) < ASAS_SPARTAN_AGE_LIMIT
+        ),
+        None,
+    )
+    asas_flag_entry = next((entry for entry in entries if _is_asas_flag(entry.description)), None)
+    sacroiliitis_entry = next(
+        (entry for entry in entries if _mentions_any(entry.description, _SACROILIITIS_KEYWORDS)),
+        None,
+    )
+    spa_feature_entry = next(
+        (entry for entry in entries if _mentions_any(entry.description, _SPA_FEATURE_KEYWORDS)),
+        None,
+    )
+
+    required_entries: dict[str, list[TimelineEntry | None]] = {
+        "back_pain_before_45_with_asas_flag": [back_pain_entry, asas_flag_entry],
+        "sacroiliitis_on_imaging_with_spa_feature": [sacroiliitis_entry, spa_feature_entry],
+    }
+
+    now = datetime.now(UTC)
+    results: list[CriteriaResult] = []
+    for criterion_key, label in CRITERIA_DEFINITIONS:
+        candidates = required_entries[criterion_key]
+        matched = [entry for entry in candidates if entry is not None]
+        met = len(matched) == len(candidates)
+        timeline_entry_ids = [entry.id for entry in matched] if met else []
+        _store_criteria_result(session, persona, criterion_key, met, timeline_entry_ids, now)
+        results.append(
+            CriteriaResult(
+                key=criterion_key,
+                label=label,
+                met=met,
+                linked_entry_ids=timeline_entry_ids,
+            )
+        )
+    return results
+
+
+# The internal status string _store_criteria_result persists (not part of the API: the
+# API reports `met` as a plain boolean instead).
+_MET_STATUS = "met"
+_MISSING_STATUS = "missing"
+
+
+def _store_criteria_result(
+    session: Session,
+    persona: Persona,
+    criterion_key: str,
+    met: bool,
+    timeline_entry_ids: list[str],
+    evaluated_at: datetime,
+) -> None:
+    status = _MET_STATUS if met else _MISSING_STATUS
+    row = session.scalars(
+        select(CriteriaResultModel).where(
+            CriteriaResultModel.persona_id == persona.id,
+            CriteriaResultModel.criterion_key == criterion_key,
+        )
+    ).first()
+    if row is None:
+        session.add(
+            CriteriaResultModel(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                criterion_key=criterion_key,
+                status=status,
+                timeline_entry_ids=timeline_entry_ids,
+                evaluated_at=evaluated_at,
+            )
+        )
+    else:
+        row.status = status
+        row.timeline_entry_ids = timeline_entry_ids
+        row.evaluated_at = evaluated_at
+    session.flush()
+
+
+def get_criteria_results(session: Session, persona: Persona) -> list[CriteriaResult]:
+    """The persona's ASAS/SPARTAN criteria, from their last evaluation (run during
+    ingest), or the full defined set reported missing when the persona has never been
+    ingested: no criterion is ever silently omitted (AC-017).
+    """
+    rows = {
+        row.criterion_key: row
+        for row in session.scalars(
+            select(CriteriaResultModel).where(CriteriaResultModel.persona_id == persona.id)
+        ).all()
+    }
+    results: list[CriteriaResult] = []
+    for criterion_key, label in CRITERIA_DEFINITIONS:
+        row = rows.get(criterion_key)
+        if row is None:
+            results.append(
+                CriteriaResult(
+                    key=criterion_key,
+                    label=label,
+                    met=False,
+                    linked_entry_ids=[],
+                )
+            )
+        else:
+            results.append(
+                CriteriaResult(
+                    key=criterion_key,
+                    label=label,
+                    met=row.status == _MET_STATUS,
+                    linked_entry_ids=list(row.timeline_entry_ids or []),
+                )
+            )
+    return results
 
 
 def get_intake(session: Session, persona: Persona) -> IntakeResponse:

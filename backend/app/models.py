@@ -150,6 +150,23 @@ class ModelArtifact(Base):
     trained_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class CriteriaResult(Base):
+    """One ASAS/SPARTAN criterion's evaluation result for a persona (AC-016, AC-017):
+    whether it is met or missing, and, when met, the ids of the timeline entries that
+    satisfied it. Replaced each time the persona is ingested and the rules engine
+    re-evaluates it, so it always reflects the persona's current data.
+    """
+
+    __tablename__ = "criteria_results"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    criterion_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    timeline_entry_ids: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskResult(Base):
     """The model's score for one persona's ingested data (AC-019), produced by the
     most recently trained model artifact and feeding into the combined risk tier.

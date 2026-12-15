@@ -222,6 +222,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/case-summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Case Summary
+         * @description Clinician one-page summary: risk tier, top evidence for and against, the
+         *     ASAS/SPARTAN criteria met and missing (each linked to its supporting timeline
+         *     entries), conflicting labels and suggested workup (AC-016, AC-017).
+         *
+         *     Only the ASAS/SPARTAN criteria are populated here; the risk tier, evidence,
+         *     missing signals, conflicting labels and suggested workup belong to this story's
+         *     sibling work items and are scaffolded empty until those are wired in.
+         */
+        get: operations["get_case_summary_personas__id__case_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model/train": {
         parameters: {
             query?: never;
@@ -266,6 +292,48 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * CaseSummaryResponse
+         * @description What GET /personas/{id}/case-summary returns: the clinician's one-page summary
+         *     of risk tier, top evidence for and against, the ASAS/SPARTAN criteria met and
+         *     missing (each linked to its supporting timeline entries), conflicting labels and a
+         *     suggested workup.
+         */
+        CaseSummaryResponse: {
+            riskTier: components["schemas"]["RiskTier"] | null;
+            /** Evidencefor */
+            evidenceFor: components["schemas"]["EvidenceItem"][];
+            /** Evidenceagainst */
+            evidenceAgainst: components["schemas"]["EvidenceItem"][];
+            /** Missingsignals */
+            missingSignals: string[];
+            /** Criteria */
+            criteria: components["schemas"]["CriteriaResult"][];
+            /** Conflictinglabels */
+            conflictingLabels: string[];
+            /** Suggestedworkup */
+            suggestedWorkup: string[];
+        };
+        /**
+         * CriteriaResult
+         * @description One ASAS/SPARTAN criterion's evaluation result (AC-016, AC-017): its stable key,
+         *     its clinician-readable label, whether it is met, and, when met, the ids of the
+         *     timeline entries that satisfied it. Every defined criterion is always reported,
+         *     met or not, so none is ever silently omitted.
+         */
+        CriteriaResult: {
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /** Met */
+            met: boolean;
+            /**
+             * Linkedentryids
+             * @default []
+             */
+            linkedEntryIds: string[];
+        };
         /** CurrentUser */
         CurrentUser: {
             /** Id */
@@ -274,6 +342,21 @@ export interface components {
             email: string;
             /** Role */
             role: string;
+        };
+        /**
+         * EvidenceItem
+         * @description One piece of evidence for or against axSpA on the case summary: its
+         *     description, the date it came from, and its provenance source.
+         */
+        EvidenceItem: {
+            /** Description */
+            description: string;
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            source: components["schemas"]["ProvenanceTag"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -449,6 +532,12 @@ export interface components {
             expiresAt: string;
         };
         /**
+         * RiskTier
+         * @description The case summary's combined risk tier, once enough signal exists to compute it.
+         * @enum {string}
+         */
+        RiskTier: "insufficient_history" | "low" | "moderate" | "high";
+        /**
          * SkippedResourceCount
          * @description One unsupported FHIR resource type found in the bundle, and how many entries of it.
          */
@@ -461,9 +550,13 @@ export interface components {
         /**
          * TimelineEntry
          * @description One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the
-         *     visible gap marking the point before which no records are reachable (AC-008).
+         *     visible gap marking the point before which no records are reachable (AC-008). Its
+         *     id is the same id the case summary's ASAS/SPARTAN criteria links reference
+         *     (AC-016).
          */
         TimelineEntry: {
+            /** Id */
+            id: string;
             /**
              * Date
              * Format: date-time
@@ -924,6 +1017,51 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_case_summary_personas__id__case_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaseSummaryResponse"];
+                };
             };
             /** @description Sign in first. */
             401: {

@@ -25,6 +25,7 @@ from app.errors import (
 )
 from app.models import Persona
 from app.schemas import (
+    CaseSummaryResponse,
     IngestResponse,
     IngestSummaryResponse,
     IntakeAnswerRequest,
@@ -35,8 +36,8 @@ from app.schemas import (
     SkippedResourceCount,
     TimelineResponse,
 )
+from app.services import get_criteria_results, get_timeline, ingest_summary
 from app.services import get_intake as run_get_intake
-from app.services import get_timeline, ingest_summary
 from app.services import ingest_persona as run_ingest_persona
 from app.services import save_intake_answer as run_save_intake_answer
 from app.services import submit_intake as run_submit_intake
@@ -160,3 +161,25 @@ def submit_intake(id: str, session: Annotated[Session, Depends(get_db)]) -> Inta
     result = run_submit_intake(session, persona)
     session.commit()
     return result
+
+
+@router.get("/{id}/case-summary", responses=_ERROR_RESPONSES)
+def get_case_summary(id: str, session: Annotated[Session, Depends(get_db)]) -> CaseSummaryResponse:
+    """Clinician one-page summary: risk tier, top evidence for and against, the
+    ASAS/SPARTAN criteria met and missing (each linked to its supporting timeline
+    entries), conflicting labels and suggested workup (AC-016, AC-017).
+
+    Only the ASAS/SPARTAN criteria are populated here; the risk tier, evidence,
+    missing signals, conflicting labels and suggested workup belong to this story's
+    sibling work items and are scaffolded empty until those are wired in.
+    """
+    persona = _get_persona(session, id)
+    return CaseSummaryResponse(
+        risk_tier=None,
+        evidence_for=[],
+        evidence_against=[],
+        missing_signals=[],
+        criteria=get_criteria_results(session, persona),
+        conflicting_labels=[],
+        suggested_workup=[],
+    )

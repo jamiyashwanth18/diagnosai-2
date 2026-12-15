@@ -139,9 +139,12 @@ class ProvenanceTag(StrEnum):
 
 class TimelineEntry(ApiModel):
     """One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the
-    visible gap marking the point before which no records are reachable (AC-008).
+    visible gap marking the point before which no records are reachable (AC-008). Its
+    id is the same id the case summary's ASAS/SPARTAN criteria links reference
+    (AC-016).
     """
 
+    id: str
     date: datetime
     description: str
     provenance: ProvenanceTag
@@ -223,3 +226,51 @@ class ImagingEvidenceItem(ApiModel):
     llm_available: bool
     direction: ImagingEvidenceDirection | None
     summary: str
+
+
+class CriteriaResult(ApiModel):
+    """One ASAS/SPARTAN criterion's evaluation result (AC-016, AC-017): its stable key,
+    its clinician-readable label, whether it is met, and, when met, the ids of the
+    timeline entries that satisfied it. Every defined criterion is always reported,
+    met or not, so none is ever silently omitted.
+    """
+
+    key: str
+    label: str
+    met: bool
+    linked_entry_ids: list[str] = []
+
+
+class RiskTier(StrEnum):
+    """The case summary's combined risk tier, once enough signal exists to compute it."""
+
+    INSUFFICIENT_HISTORY = "insufficient_history"
+    LOW = "low"
+    MODERATE = "moderate"
+    HIGH = "high"
+
+
+class EvidenceItem(ApiModel):
+    """One piece of evidence for or against axSpA on the case summary: its
+    description, the date it came from, and its provenance source.
+    """
+
+    description: str
+    date: datetime
+    source: ProvenanceTag
+
+
+class CaseSummaryResponse(ApiModel):
+    """What GET /personas/{id}/case-summary returns: the clinician's one-page summary
+    of risk tier, top evidence for and against, the ASAS/SPARTAN criteria met and
+    missing (each linked to its supporting timeline entries), conflicting labels and a
+    suggested workup.
+    """
+
+    risk_tier: RiskTier | None
+    evidence_for: list[EvidenceItem]
+    evidence_against: list[EvidenceItem]
+    missing_signals: list[str]
+    criteria: list[CriteriaResult]
+    conflicting_labels: list[str]
+    suggested_workup: list[str]

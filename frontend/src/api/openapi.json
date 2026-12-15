@@ -527,6 +527,60 @@
         }
       }
     },
+    "/personas/{id}/case-summary": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Case Summary",
+        "description": "Clinician one-page summary: risk tier, top evidence for and against, the\nASAS/SPARTAN criteria met and missing (each linked to its supporting timeline\nentries), conflicting labels and suggested workup (AC-016, AC-017).\n\nOnly the ASAS/SPARTAN criteria are populated here; the risk tier, evidence,\nmissing signals, conflicting labels and suggested workup belong to this story's\nsibling work items and are scaffolded empty until those are wired in.",
+        "operationId": "get_case_summary_personas__id__case_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/model/train": {
       "post": {
         "tags": [
@@ -600,6 +654,106 @@
   },
   "components": {
     "schemas": {
+      "CaseSummaryResponse": {
+        "properties": {
+          "riskTier": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RiskTier"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "evidenceFor": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array",
+            "title": "Evidencefor"
+          },
+          "evidenceAgainst": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array",
+            "title": "Evidenceagainst"
+          },
+          "missingSignals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missingsignals"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriteriaResult"
+            },
+            "type": "array",
+            "title": "Criteria"
+          },
+          "conflictingLabels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conflictinglabels"
+          },
+          "suggestedWorkup": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggestedworkup"
+          }
+        },
+        "type": "object",
+        "required": [
+          "riskTier",
+          "evidenceFor",
+          "evidenceAgainst",
+          "missingSignals",
+          "criteria",
+          "conflictingLabels",
+          "suggestedWorkup"
+        ],
+        "title": "CaseSummaryResponse",
+        "description": "What GET /personas/{id}/case-summary returns: the clinician's one-page summary\nof risk tier, top evidence for and against, the ASAS/SPARTAN criteria met and\nmissing (each linked to its supporting timeline entries), conflicting labels and a\nsuggested workup."
+      },
+      "CriteriaResult": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "met": {
+            "type": "boolean",
+            "title": "Met"
+          },
+          "linkedEntryIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Linkedentryids",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "met"
+        ],
+        "title": "CriteriaResult",
+        "description": "One ASAS/SPARTAN criterion's evaluation result (AC-016, AC-017): its stable key,\nits clinician-readable label, whether it is met, and, when met, the ids of the\ntimeline entries that satisfied it. Every defined criterion is always reported,\nmet or not, so none is ever silently omitted."
+      },
       "CurrentUser": {
         "properties": {
           "id": {
@@ -622,6 +776,30 @@
           "role"
         ],
         "title": "CurrentUser"
+      },
+      "EvidenceItem": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProvenanceTag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "date",
+          "source"
+        ],
+        "title": "EvidenceItem",
+        "description": "One piece of evidence for or against axSpA on the case summary: its\ndescription, the date it came from, and its provenance source."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1005,6 +1183,17 @@
         ],
         "title": "RedeemResponse"
       },
+      "RiskTier": {
+        "type": "string",
+        "enum": [
+          "insufficient_history",
+          "low",
+          "moderate",
+          "high"
+        ],
+        "title": "RiskTier",
+        "description": "The case summary's combined risk tier, once enough signal exists to compute it."
+      },
       "SkippedResourceCount": {
         "properties": {
           "resourceType": {
@@ -1026,6 +1215,10 @@
       },
       "TimelineEntry": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "date": {
             "type": "string",
             "format": "date-time",
@@ -1046,12 +1239,13 @@
         },
         "type": "object",
         "required": [
+          "id",
           "date",
           "description",
           "provenance"
         ],
         "title": "TimelineEntry",
-        "description": "One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the\nvisible gap marking the point before which no records are reachable (AC-008)."
+        "description": "One date-ordered entry of GET /personas/{id}/timeline (AC-006, AC-007), or the\nvisible gap marking the point before which no records are reachable (AC-008). Its\nid is the same id the case summary's ASAS/SPARTAN criteria links reference\n(AC-016)."
       },
       "TimelineResponse": {
         "properties": {
