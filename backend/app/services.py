@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 from xgboost import XGBClassifier
 
 from app import llm
+from app.conditions import axspa
 from app.errors import (
     INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
@@ -629,46 +630,14 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
     return entries
 
 
-# The ASAS/SPARTAN rules engine (AC-016, AC-017): the full set of criteria this story
-# evaluates, in a fixed order so a persona's case summary always lists all of them, each
-# either met (with the timeline entries that satisfied it) or missing, so none is ever
-# silently omitted.
-ASAS_SPARTAN_AGE_LIMIT = 45
-
-CRITERIA_DEFINITIONS: list[tuple[str, str]] = [
-    (
-        "back_pain_before_45_with_asas_flag",
-        "Chronic back pain starting before age 45, with an ASAS flag",
-    ),
-    (
-        "sacroiliitis_on_imaging_with_spa_feature",
-        "Sacroiliitis on imaging, plus at least one SpA feature",
-    ),
-]
-
-# Timeline entry description keywords (case-insensitive) a criterion looks for. One
-# detector works for a Condition, an Observation, a DiagnosticReport finding or a "You
-# told us" intake answer alike, since every timeline entry already carries a plain
-# description (AC-007).
-_BACK_PAIN_KEYWORDS = ("back pain",)
-_ASAS_FLAG_KEYWORDS = ("psoriasis", "uveitis", "inflammatory bowel disease")
-_SACROILIITIS_KEYWORDS = ("sacroiliitis",)
-_SPA_FEATURE_KEYWORDS = ("marked relief", "some relief")
-
-
-def _mentions_any(description: str, keywords: tuple[str, ...]) -> bool:
-    lowered = description.lower()
-    return any(keyword in lowered for keyword in keywords)
-
-
-def _is_asas_flag(description: str) -> bool:
-    """HLA-B27 only counts as an ASAS flag when it is reported positive; the other
-    flags are reported as findings in themselves.
-    """
-    lowered = description.lower()
-    if "hla-b27" in lowered:
-        return "positive" in lowered
-    return _mentions_any(description, _ASAS_FLAG_KEYWORDS)
+# The ASAS/SPARTAN rules engine (AC-016, AC-017): walks a persona's timeline looking
+# for the signals each axSpA criterion needs, reporting each either met (with the
+# timeline entries that satisfied it) or missing, so none is ever silently omitted.
+# The criteria themselves, their signal keywords and the age threshold are axSpA's
+# condition configuration (app/conditions/axspa.py), kept separate from this generic
+# walk so a future condition pack only has to supply its own module (AC-029, AC-030,
+# NFR-010).
+CRITERIA_DEFINITIONS = axspa.CRITERIA_DEFINITIONS
 
 
 def _patient_birth_date(session: Session, persona: Persona) -> date | None:
@@ -686,13 +655,6 @@ def _patient_birth_date(session: Session, persona: Persona) -> date | None:
     return date.fromisoformat(birth_date)
 
 
-def _age_at(birth_date: date, at: datetime) -> int:
-    age = at.year - birth_date.year
-    if (at.month, at.day) < (birth_date.month, birth_date.day):
-        age -= 1
-    return age
-
-
 def evaluate_criteria(session: Session, persona: Persona) -> list[CriteriaResult]:
     """Evaluate every defined ASAS/SPARTAN criterion against the persona's timeline
     (AC-016): each is reported met, linked to the timeline entries that satisfied it, or
@@ -706,19 +668,29 @@ def evaluate_criteria(session: Session, persona: Persona) -> list[CriteriaResult
         (
             entry
             for entry in entries
-            if _mentions_any(entry.description, _BACK_PAIN_KEYWORDS)
+            if axspa.mentions_any(entry.description, axspa.BACK_PAIN_KEYWORDS)
             and birth_date is not None
-            and _age_at(birth_date, entry.date) < ASAS_SPARTAN_AGE_LIMIT
+            and axspa.age_at(birth_date, entry.date) < axspa.AGE_LIMIT_YEARS
         ),
         None,
     )
-    asas_flag_entry = next((entry for entry in entries if _is_asas_flag(entry.description)), None)
+    asas_flag_entry = next(
+        (entry for entry in entries if axspa.is_asas_flag(entry.description)), None
+    )
     sacroiliitis_entry = next(
-        (entry for entry in entries if _mentions_any(entry.description, _SACROILIITIS_KEYWORDS)),
+        (
+            entry
+            for entry in entries
+            if axspa.mentions_any(entry.description, axspa.SACROILIITIS_KEYWORDS)
+        ),
         None,
     )
     spa_feature_entry = next(
-        (entry for entry in entries if _mentions_any(entry.description, _SPA_FEATURE_KEYWORDS)),
+        (
+            entry
+            for entry in entries
+            if axspa.mentions_any(entry.description, axspa.SPA_FEATURE_KEYWORDS)
+        ),
         None,
     )
 
