@@ -150,3 +150,56 @@ class TimelineEntry(ApiModel):
 
 class TimelineResponse(ApiModel):
     entries: list[TimelineEntry]
+
+
+class IntakeOption(ApiModel):
+    """One selectable answer option of an intake question."""
+
+    value: str
+    label: str
+
+
+class IntakeQuestion(ApiModel):
+    """One symptom intake question (AC-011): its prompt, its answer options and a
+    short 'why we ask' explanation shown alongside it.
+    """
+
+    key: str
+    prompt: str
+    why_we_ask: str
+    options: list[IntakeOption]
+
+
+class IntakeResponse(ApiModel):
+    """What GET /personas/{id}/intake returns: every question in order, the patient's
+    saved answers so far, and the key of the first unanswered question to resume at
+    (AC-011, AC-013).
+    """
+
+    questions: list[IntakeQuestion]
+    answers: dict[str, str]
+    resume_key: str | None
+
+
+class IntakeAnswerRequest(ApiModel):
+    """PUT /personas/{id}/intake/{question_key}: the patient's answer to that question."""
+
+    answer_value: str
+
+
+class IntakeAnswerResponse(ApiModel):
+    """What PUT /personas/{id}/intake/{question_key} returns once the answer is saved
+    (AC-012): whether it saved, and the next unanswered question's key, if any.
+    """
+
+    saved: bool
+    next_question_key: str | None
+
+
+class IntakeSubmitResponse(ApiModel):
+    """What POST /personas/{id}/intake/submit returns: whether the intake completed, and
+    how many answers were added to the timeline, each tagged 'You told us'.
+    """
+
+    completed: bool
+    added_entries: int

@@ -98,3 +98,25 @@ def test_ac008_no_gap_entry_when_the_whole_history_is_reachable(db_session: Sess
     entries = get_timeline(db_session, persona)
 
     assert not any(entry.is_gap for entry in entries)
+
+
+def test_ac015_completed_intake_answers_appear_on_the_timeline_tagged_you_told_us(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session, "synth-hero-01")
+    _ingest(db_session, persona)
+    for question in services.INTAKE_QUESTIONS:
+        services.save_intake_answer(db_session, persona, question.key, "Yes")
+
+    result = services.submit_intake(db_session, persona)
+
+    assert result.completed is True
+    assert result.added_entries == len(services.INTAKE_QUESTIONS)
+    entries = get_timeline(db_session, persona)
+    you_told_us_entries = [
+        entry for entry in entries if entry.provenance == ProvenanceTag.YOU_TOLD_US
+    ]
+    assert len(you_told_us_entries) == len(services.INTAKE_QUESTIONS)
+    for entry in you_told_us_entries:
+        assert entry.date is not None
+        assert entry.description

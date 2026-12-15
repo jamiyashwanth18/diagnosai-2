@@ -18,10 +18,20 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from xgboost import XGBClassifier
 
-from app.errors import INVITE_INVALID, MODEL_NOT_TRAINED
-from app.models import FhirResource, Invite, ModelArtifact, Persona, RiskResult
+from app.errors import (
+    INTAKE_INCOMPLETE,
+    INTAKE_QUESTION_NOT_FOUND,
+    INVITE_INVALID,
+    MODEL_NOT_TRAINED,
+)
+from app.models import FhirResource, IntakeAnswer, Invite, ModelArtifact, Persona, RiskResult
 from app.models import Session as SessionModel
 from app.schemas import (
+    IntakeAnswerResponse,
+    IntakeOption,
+    IntakeQuestion,
+    IntakeResponse,
+    IntakeSubmitResponse,
     PersonaId,
     PersonaRead,
     PersonaRole,
@@ -141,6 +151,96 @@ CLAIM_SOURCE = "claim"
 # malformed claim line (missing its diagnosis code or date) is skipped under.
 CLAIM_RESOURCE_TYPE = "Claim"
 
+# Entries added to the timeline from a submitted symptom intake answer (AC-012's
+# submit step), tagged "You told us" (ProvenanceTag.YOU_TOLD_US).
+INTAKE_SOURCE = "intake"
+INTAKE_RESOURCE_TYPE = "Intake"
+
+# The symptom intake questions, in the fixed order the patient answers them, one
+# question per screen (AC-011). Each carries its answer options and a short
+# "why we ask" explanation; the patient may also type a free-text answer, so the
+# options are suggestions, not a closed set PUT validates against.
+INTAKE_QUESTIONS: list[IntakeQuestion] = [
+    IntakeQuestion(
+        key="morning_stiffness_duration",
+        prompt="How long does your morning stiffness usually last?",
+        why_we_ask="Morning stiffness lasting over 30 minutes is a hallmark inflammatory-back-pain signal not always captured in your records.",
+        options=[
+            IntakeOption(value="none", label="No morning stiffness"),
+            IntakeOption(value="less_than_30_minutes", label="Less than 30 minutes"),
+            IntakeOption(value="30_to_60_minutes", label="30 to 60 minutes"),
+            IntakeOption(value="more_than_60_minutes", label="More than 60 minutes"),
+        ],
+    ),
+    IntakeQuestion(
+        key="night_pain",
+        prompt="Does your pain wake you in the second half of the night?",
+        why_we_ask="Pain that wakes you at night is a pattern that points toward an inflammatory, rather than mechanical, cause.",
+        options=[
+            IntakeOption(value="yes", label="Yes"),
+            IntakeOption(value="no", label="No"),
+            IntakeOption(value="not_sure", label="Not sure"),
+        ],
+    ),
+    IntakeQuestion(
+        key="exercise_response",
+        prompt="Does your pain improve with exercise or movement?",
+        why_we_ask="Pain that improves with movement (rather than rest) is a classic inflammatory-back-pain signal.",
+        options=[
+            IntakeOption(value="yes", label="Yes"),
+            IntakeOption(value="no", label="No"),
+            IntakeOption(value="not_sure", label="Not sure"),
+        ],
+    ),
+    IntakeQuestion(
+        key="nsaid_response",
+        prompt="If you have taken an NSAID (such as ibuprofen or naproxen) for this pain, how much did it help?",
+        why_we_ask="A marked response to NSAIDs is a well-known inflammatory-back-pain signal your records may not capture.",
+        options=[
+            IntakeOption(value="marked_relief", label="Marked relief"),
+            IntakeOption(value="some_relief", label="Some relief"),
+            IntakeOption(value="no_relief", label="No relief"),
+            IntakeOption(value="have_not_tried", label="Haven't tried one"),
+        ],
+    ),
+    IntakeQuestion(
+        key="alternating_buttock_pain",
+        prompt="Does your pain alternate between the left and right buttock?",
+        why_we_ask="Alternating buttock pain is a specific pattern linked to inflammatory back pain.",
+        options=[
+            IntakeOption(value="yes", label="Yes"),
+            IntakeOption(value="no", label="No"),
+            IntakeOption(value="not_sure", label="Not sure"),
+        ],
+    ),
+    IntakeQuestion(
+        key="family_history",
+        prompt="Does anyone in your family have axSpA, uveitis, psoriasis or inflammatory bowel disease (IBD)?",
+        why_we_ask="Family history of axSpA, uveitis, psoriasis or IBD is not always in your records and can help your care team weigh possible causes.",
+        options=[
+            IntakeOption(value="yes", label="Yes"),
+            IntakeOption(value="no", label="No"),
+            IntakeOption(value="not_sure", label="Not sure"),
+        ],
+    ),
+    IntakeQuestion(
+        key="body_map",
+        prompt="Mark on the body map everywhere you feel pain.",
+        why_we_ask="A body map captures exactly where your pain is, including patterns like alternating sides that a single location can miss.",
+        options=[
+            IntakeOption(value="lower_back", label="Lower back"),
+            IntakeOption(value="upper_back", label="Upper back"),
+            IntakeOption(value="neck", label="Neck"),
+            IntakeOption(value="left_buttock", label="Left buttock"),
+            IntakeOption(value="right_buttock", label="Right buttock"),
+            IntakeOption(value="hips", label="Hips"),
+            IntakeOption(value="other", label="Somewhere else"),
+        ],
+    ),
+]
+
+_INTAKE_QUESTIONS_BY_KEY: dict[str, IntakeQuestion] = {q.key: q for q in INTAKE_QUESTIONS}
+
 
 def load_bundle(bundle_file: str) -> dict:
     """The persona's FHIR bundle, parsed from its JSON file."""
@@ -254,7 +354,7 @@ def ingest_summary(
         by_resource_type[resource_type] = by_resource_type.get(resource_type, 0) + count
         if source == RECORD_SOURCE:
             record_count += count
-        else:
+        elif source == CLAIM_SOURCE:
             claim_count += count
     return by_resource_type, dict(persona.skipped_resource_counts or {}), record_count, claim_count
 
@@ -344,6 +444,17 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
                     provenance=ProvenanceTag.INSURANCE_CLAIM,
                 )
             )
+        elif row.source == INTAKE_SOURCE:
+            date_value = row.data.get("date")
+            if not date_value:
+                continue
+            entries.append(
+                TimelineEntry(
+                    date=_parse_date(date_value),
+                    description=row.data.get("description", ""),
+                    provenance=ProvenanceTag.YOU_TOLD_US,
+                )
+            )
         else:
             date_value = _record_date(row.data)
             if date_value is None:
@@ -372,6 +483,83 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
             ),
         )
     return entries
+
+
+def get_intake(session: Session, persona: Persona) -> IntakeResponse:
+    """Every symptom intake question in order, the patient's saved answers so far, and
+    the key of the first unanswered question to resume at (AC-011, AC-013).
+    """
+    rows = session.scalars(select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)).all()
+    answers = {row.question_key: row.answer_value for row in rows}
+    resume_key = next((q.key for q in INTAKE_QUESTIONS if q.key not in answers), None)
+    return IntakeResponse(questions=INTAKE_QUESTIONS, answers=answers, resume_key=resume_key)
+
+
+def save_intake_answer(
+    session: Session, persona: Persona, question_key: str, answer_value: str
+) -> IntakeAnswerResponse:
+    """Save a single intake answer as the patient moves forward (AC-012). Raises
+    INTAKE_QUESTION_NOT_FOUND when the question key names no intake question.
+    """
+    if question_key not in _INTAKE_QUESTIONS_BY_KEY:
+        raise HTTPException(*INTAKE_QUESTION_NOT_FOUND)
+    existing = session.scalars(
+        select(IntakeAnswer).where(
+            IntakeAnswer.persona_id == persona.id, IntakeAnswer.question_key == question_key
+        )
+    ).first()
+    now = datetime.now(UTC)
+    if existing is not None:
+        existing.answer_value = answer_value
+        existing.answered_at = now
+    else:
+        session.add(
+            IntakeAnswer(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                question_key=question_key,
+                answer_value=answer_value,
+                answered_at=now,
+            )
+        )
+    session.flush()
+    answered_keys = {
+        row.question_key
+        for row in session.scalars(
+            select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)
+        ).all()
+    }
+    next_question_key = next((q.key for q in INTAKE_QUESTIONS if q.key not in answered_keys), None)
+    return IntakeAnswerResponse(saved=True, next_question_key=next_question_key)
+
+
+def submit_intake(session: Session, persona: Persona) -> IntakeSubmitResponse:
+    """Finalize the intake: add each saved answer to the timeline tagged "You told us"
+    and confirm completion (AC-012, AC-015). Raises INTAKE_INCOMPLETE when any intake
+    question has not yet been answered.
+    """
+    rows = session.scalars(select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)).all()
+    answered_keys = {row.question_key for row in rows}
+    if any(q.key not in answered_keys for q in INTAKE_QUESTIONS):
+        raise HTTPException(*INTAKE_INCOMPLETE)
+    now = datetime.now(UTC)
+    added = 0
+    for row in rows:
+        question = _INTAKE_QUESTIONS_BY_KEY.get(row.question_key)
+        prompt = question.prompt if question is not None else row.question_key
+        session.add(
+            FhirResource(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                resource_type=INTAKE_RESOURCE_TYPE,
+                source=INTAKE_SOURCE,
+                synthetic=True,
+                data={"date": now.isoformat(), "description": f"{prompt}: {row.answer_value}"},
+            )
+        )
+        added += 1
+    session.flush()
+    return IntakeSubmitResponse(completed=True, added_entries=added)
 
 
 # Where the supplied labeled synthetic cohort (dataset v0.1) lives for training.

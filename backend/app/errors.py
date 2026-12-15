@@ -31,3 +31,13 @@ MODEL_NOT_TRAINED = ApiError(
     status.HTTP_400_BAD_REQUEST,
     "No trained model is available. Run POST /model/train first.",
 )
+
+# PUT /personas/{id}/intake/{question_key}: the question key does not match any
+# intake question.
+INTAKE_QUESTION_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Intake question not found.")
+
+# POST /personas/{id}/intake/submit: one or more intake questions have not been
+# answered yet.
+INTAKE_INCOMPLETE = ApiError(
+    status.HTTP_400_BAD_REQUEST, "Answer every intake question before submitting."
+)

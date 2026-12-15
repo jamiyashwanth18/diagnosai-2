@@ -158,6 +158,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/intake": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Intake
+         * @description The symptom intake questions, each with its answer options and 'why we ask'
+         *     explanation, plus the patient's saved answers and the first unanswered question to
+         *     resume at (AC-011, AC-013).
+         */
+        get: operations["get_intake_personas__id__intake_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/personas/{id}/intake/{question_key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Intake Answer
+         * @description Save a single intake answer as the patient moves forward (AC-012).
+         */
+        put: operations["save_intake_answer_personas__id__intake__question_key__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/personas/{id}/intake/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Intake
+         * @description Finalize the intake: add each saved answer to the timeline tagged 'You told us'
+         *     and confirm completion. Raises INTAKE_INCOMPLETE when a required question has not
+         *     yet been answered (AC-015).
+         */
+        post: operations["submit_intake_personas__id__intake_submit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model/train": {
         parameters: {
             query?: never;
@@ -243,6 +307,77 @@ export interface components {
             recordCount: number;
             /** Claimcount */
             claimCount: number;
+        };
+        /**
+         * IntakeAnswerRequest
+         * @description PUT /personas/{id}/intake/{question_key}: the patient's answer to that question.
+         */
+        IntakeAnswerRequest: {
+            /** Answervalue */
+            answerValue: string;
+        };
+        /**
+         * IntakeAnswerResponse
+         * @description What PUT /personas/{id}/intake/{question_key} returns once the answer is saved
+         *     (AC-012): whether it saved, and the next unanswered question's key, if any.
+         */
+        IntakeAnswerResponse: {
+            /** Saved */
+            saved: boolean;
+            /** Nextquestionkey */
+            nextQuestionKey: string | null;
+        };
+        /**
+         * IntakeOption
+         * @description One selectable answer option of an intake question.
+         */
+        IntakeOption: {
+            /** Value */
+            value: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * IntakeQuestion
+         * @description One symptom intake question (AC-011): its prompt, its answer options and a
+         *     short 'why we ask' explanation shown alongside it.
+         */
+        IntakeQuestion: {
+            /** Key */
+            key: string;
+            /** Prompt */
+            prompt: string;
+            /** Whyweask */
+            whyWeAsk: string;
+            /** Options */
+            options: components["schemas"]["IntakeOption"][];
+        };
+        /**
+         * IntakeResponse
+         * @description What GET /personas/{id}/intake returns: every question in order, the patient's
+         *     saved answers so far, and the key of the first unanswered question to resume at
+         *     (AC-011, AC-013).
+         */
+        IntakeResponse: {
+            /** Questions */
+            questions: components["schemas"]["IntakeQuestion"][];
+            /** Answers */
+            answers: {
+                [key: string]: string;
+            };
+            /** Resumekey */
+            resumeKey: string | null;
+        };
+        /**
+         * IntakeSubmitResponse
+         * @description What POST /personas/{id}/intake/submit returns: whether the intake completed, and
+         *     how many answers were added to the timeline, each tagged 'You told us'.
+         */
+        IntakeSubmitResponse: {
+            /** Completed */
+            completed: boolean;
+            /** Addedentries */
+            addedEntries: number;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -642,6 +777,153 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TimelineResponse"];
                 };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_intake_personas__id__intake_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_intake_answer_personas__id__intake__question_key__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                question_key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntakeAnswerRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeAnswerResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Intake question not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_intake_personas__id__intake_submit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntakeSubmitResponse"];
+                };
+            };
+            /** @description Answer every intake question before submitting. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Sign in first. */
             401: {
