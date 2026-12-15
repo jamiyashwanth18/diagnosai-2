@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from xgboost import XGBClassifier
 
 from app.errors import (
-    INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
@@ -161,6 +160,50 @@ INTAKE_RESOURCE_TYPE = "Intake"
 # "why we ask" explanation; the patient may also type a free-text answer, so the
 # options are suggestions, not a closed set PUT validates against.
 INTAKE_QUESTIONS: list[IntakeQuestion] = [
+    IntakeQuestion(
+        key="symptom_onset",
+        prompt="When did your symptoms first start?",
+        why_we_ask="Knowing how long you've had symptoms helps your care team see how your condition has changed over time.",
+        options=[
+            IntakeOption(value="less_than_a_week", label="Less than a week ago"),
+            IntakeOption(value="one_to_four_weeks", label="1-4 weeks ago"),
+            IntakeOption(value="one_to_six_months", label="1-6 months ago"),
+            IntakeOption(value="more_than_six_months", label="More than 6 months ago"),
+        ],
+    ),
+    IntakeQuestion(
+        key="pain_location",
+        prompt="Where do you feel the pain?",
+        why_we_ask="The location of your pain helps narrow down which part of your body to focus on.",
+        options=[
+            IntakeOption(value="lower_back", label="Lower back"),
+            IntakeOption(value="upper_back", label="Upper back"),
+            IntakeOption(value="neck", label="Neck"),
+            IntakeOption(value="hips", label="Hips"),
+            IntakeOption(value="knees", label="Knees"),
+            IntakeOption(value="other", label="Somewhere else"),
+        ],
+    ),
+    IntakeQuestion(
+        key="pain_severity",
+        prompt="How severe is the pain right now?",
+        why_we_ask="Severity helps your care team gauge how much the pain is affecting your daily life.",
+        options=[
+            IntakeOption(value="mild", label="Mild"),
+            IntakeOption(value="moderate", label="Moderate"),
+            IntakeOption(value="severe", label="Severe"),
+        ],
+    ),
+    IntakeQuestion(
+        key="morning_stiffness",
+        prompt="Do you have stiffness in the morning that lasts more than 30 minutes?",
+        why_we_ask="Prolonged morning stiffness is a detail not always captured in your records, and it can point to specific conditions.",
+        options=[
+            IntakeOption(value="yes", label="Yes"),
+            IntakeOption(value="no", label="No"),
+            IntakeOption(value="not_sure", label="Not sure"),
+        ],
+    ),
     IntakeQuestion(
         key="morning_stiffness_duration",
         prompt="How long does your morning stiffness usually last?",
@@ -535,13 +578,10 @@ def save_intake_answer(
 
 def submit_intake(session: Session, persona: Persona) -> IntakeSubmitResponse:
     """Finalize the intake: add each saved answer to the timeline tagged "You told us"
-    and confirm completion (AC-015). Raises INTAKE_INCOMPLETE when any intake question
-    has not yet been answered.
+    and confirm completion (AC-012). The patient may submit with only some questions
+    answered; the timeline gains an entry for each answer saved so far.
     """
     rows = session.scalars(select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)).all()
-    answered_keys = {row.question_key for row in rows}
-    if any(question.key not in answered_keys for question in INTAKE_QUESTIONS):
-        raise HTTPException(*INTAKE_INCOMPLETE)
     now = datetime.now(UTC)
     added = 0
     for row in rows:
