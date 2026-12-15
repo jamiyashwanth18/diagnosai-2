@@ -36,7 +36,13 @@ from app.schemas import (
     SkippedResourceCount,
     TimelineResponse,
 )
-from app.services import get_criteria_results, get_timeline, ingest_summary
+from app.services import (
+    get_axspa_evidence,
+    get_criteria_results,
+    get_risk_tier,
+    get_timeline,
+    ingest_summary,
+)
 from app.services import get_intake as run_get_intake
 from app.services import ingest_persona as run_ingest_persona
 from app.services import save_intake_answer as run_save_intake_answer
@@ -169,17 +175,21 @@ def get_case_summary(id: str, session: Annotated[Session, Depends(get_db)]) -> C
     ASAS/SPARTAN criteria met and missing (each linked to its supporting timeline
     entries), conflicting labels and suggested workup (AC-016, AC-017).
 
-    Only the ASAS/SPARTAN criteria are populated here; the risk tier, evidence,
-    missing signals, conflicting labels and suggested workup belong to this story's
-    sibling work items and are scaffolded empty until those are wired in.
+    The risk tier is read off the axSpA condition configuration's met-criteria
+    thresholds (AC-029). The evidence for and against axSpA, and the missing-imaging
+    signal, come from the interpreted radiology reports (AC-026, AC-027, AC-028). The
+    conflicting labels and suggested workup belong to this story's sibling work items
+    and are scaffolded empty until those are wired in.
     """
     persona = _get_persona(session, id)
+    criteria = get_criteria_results(session, persona)
+    evidence_for, evidence_against, missing_signals = get_axspa_evidence(session, persona)
     return CaseSummaryResponse(
-        risk_tier=None,
-        evidence_for=[],
-        evidence_against=[],
-        missing_signals=[],
-        criteria=get_criteria_results(session, persona),
+        risk_tier=get_risk_tier(criteria),
+        evidence_for=evidence_for,
+        evidence_against=evidence_against,
+        missing_signals=missing_signals,
+        criteria=criteria,
         conflicting_labels=[],
         suggested_workup=[],
     )

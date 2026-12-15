@@ -86,7 +86,7 @@ def test_tc084_met_criterion_linked_to_its_source_timeline_entries(
     entries = timeline_response.json()["entries"]
     assert entries
 
-    back_pain_entry = _find_entry(entries, "back pain")
+    back_pain_entry = _find_entry(entries, "chronic", "back pain")
     hla_entry = _find_entry(entries, "HLA-B27")
     assert back_pain_entry.get("id")
     assert back_pain_entry.get("date")
@@ -240,7 +240,7 @@ def test_tc078_findings_weighing_against_axspa_appear_in_the_evidence_against_li
 ) -> None:
     persona_id = "synth-hero-02"
     demo_llm_key = "sk-llm-demo-0012"
-    monkeypatch.setenv("LLM_API_KEY", demo_llm_key)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", demo_llm_key)
 
     _ingest(auth_client, persona_id)
 

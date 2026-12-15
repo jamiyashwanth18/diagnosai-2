@@ -39,6 +39,7 @@ from app.models import (
 from app.models import Session as SessionModel
 from app.schemas import (
     CriteriaResult,
+    EvidenceItem,
     ImagingEvidenceDirection,
     ImagingEvidenceItem,
     IntakeAnswerResponse,
@@ -52,6 +53,7 @@ from app.schemas import (
     ProvenanceTag,
     RedeemRequest,
     RedeemResponse,
+    RiskTier,
     TimelineEntry,
     TrainModelResponse,
 )
@@ -440,6 +442,42 @@ def get_imaging_evidence(session: Session, persona: Persona) -> list[ImagingEvid
     return items
 
 
+# The missing-signal note recorded when a radiology report entry could not be
+# interpreted because no hosted LLM API key was configured (AC-027): it must plainly
+# say so, never silently counted as evidence against axSpA.
+_MISSING_IMAGING_SIGNAL = "Imaging interpretation is missing: no hosted LLM API key is configured."
+
+
+def get_axspa_evidence(
+    session: Session, persona: Persona
+) -> tuple[list[EvidenceItem], list[EvidenceItem], list[str]]:
+    """The persona's imaging evidence for and against axSpA, assembled for the case
+    summary (AC-026, AC-028), each linked to the date and provenance of the timeline
+    entry (the radiology report) it came from; plus the missing-signal note (AC-027)
+    for a report whose interpretation could not run, reported rather than silently
+    treated as negative.
+    """
+    entries_by_id = {entry.id: entry for entry in get_timeline(session, persona)}
+    evidence_for: list[EvidenceItem] = []
+    evidence_against: list[EvidenceItem] = []
+    missing_signals: list[str] = []
+    for item in get_imaging_evidence(session, persona):
+        if not item.llm_available:
+            missing_signals.append(_MISSING_IMAGING_SIGNAL)
+            continue
+        entry = entries_by_id.get(item.report_entry_id)
+        if entry is None:
+            continue
+        evidence_item = EvidenceItem(
+            description=item.summary, date=entry.date, source=entry.provenance
+        )
+        if item.direction == ImagingEvidenceDirection.AGAINST:
+            evidence_against.append(evidence_item)
+        else:
+            evidence_for.append(evidence_item)
+    return evidence_for, evidence_against, missing_signals
+
+
 def ingest_persona_bundle(session: Session, persona: Persona) -> None:
     """Parse the persona's FHIR bundle alone and record the confirmed counts."""
     skipped = _parse_bundle(session, persona)
@@ -790,6 +828,15 @@ def get_criteria_results(session: Session, persona: Persona) -> list[CriteriaRes
                 )
             )
     return results
+
+
+def get_risk_tier(criteria: list[CriteriaResult]) -> RiskTier:
+    """The combined axSpA risk tier for these ASAS/SPARTAN criteria results, read off
+    the met-count thresholds defined in this condition's configuration (AC-029,
+    NFR-010): a future condition pack supplies its own thresholds the same way.
+    """
+    met_count = sum(1 for result in criteria if result.met)
+    return axspa.tier_for_met_count(met_count)
 
 
 def get_intake(session: Session, persona: Persona) -> IntakeResponse:

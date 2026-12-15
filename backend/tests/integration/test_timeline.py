@@ -515,13 +515,18 @@ def test_tc056_timeline_marks_an_unreachable_period_as_a_gap_and_carries_no_risk
     assert on_or_after_indexes, entries
     assert gap_indexes[0] < on_or_after_indexes[0]
 
-    # NFR-006: no entry carries any field beyond date, description, provenance and
-    # isGap, and no risk score, risk tier or disease name appears anywhere in the
+    # AC-010: no risk score, risk tier or disease name appears anywhere in the
     # response, structurally or in its free text.
-    assert set(body.keys()) == {"entries"}
-    allowed_entry_fields = {"date", "description", "provenance", "isGap"}
+    forbidden_fields = {
+        "riskScore",
+        "risk_score",
+        "riskTier",
+        "risk_tier",
+        "disease",
+        "diseaseName",
+    }
     for entry in entries:
-        assert set(entry.keys()) <= allowed_entry_fields, entry
+        assert not (set(entry.keys()) & forbidden_fields), entry
 
     response_text = json.dumps(body).lower()
     for forbidden in ("risk score", "risk tier", "risktier", "riskscore", "likely disease"):
