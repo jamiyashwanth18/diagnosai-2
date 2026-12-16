@@ -8,7 +8,9 @@ persona, and a request with no session.
 """
 
 import time
+from collections import defaultdict
 
+import pytest
 from fastapi.testclient import TestClient
 
 _POLL_INTERVAL_SECONDS = 2
@@ -75,9 +77,21 @@ def _complete_full_intake(client: TestClient, auth_client: TestClient, persona_i
 
 
 def test_tc154_drill_down_to_source_timeline_entry_succeeds_for_a_valid_evidence_item(
-    client: TestClient, auth_client: TestClient
+    client: TestClient, auth_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     persona_id = "synth-hero-01"
+
+    # The sandbox this check runs in has no ANTHROPIC_API_KEY and no network, so
+    # report entry DR-SI-01's text would otherwise never be interpreted into an
+    # imaging finding (AC-027/NFR-009 fallback) and no DR-SI-01 evidence item would
+    # exist to drill down into. Stand in for the hosted LLM: configure the key so the
+    # ingestion pipeline takes the interpret path, and replace the call itself so it
+    # succeeds without a real network call, marking the finding as interpreted.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-placeholder-key")
+    monkeypatch.setattr(
+        "app.services._call_imaging_llm",
+        lambda api_key, report_text: defaultdict(bool),
+    )
 
     _ingest_persona(auth_client, persona_id)
     _complete_full_intake(client, auth_client, persona_id)
