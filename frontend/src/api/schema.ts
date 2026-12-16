@@ -312,6 +312,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/worklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Worklist
+         * @description Patients sorted by risk tier, each with its one-line reason and reachable
+         *     history (AC-036, AC-037).
+         */
+        get: operations["get_worklist_worklist_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -706,6 +727,32 @@ export interface components {
             patternsToRaise: string[];
             /** Questionstoask */
             questionsToAsk: string[];
+        };
+        /**
+         * WorklistResponse
+         * @description What GET /worklist returns: every scored patient, sorted by risk tier from
+         *     highest to lowest (AC-036).
+         */
+        WorklistResponse: {
+            /** Rows */
+            rows: components["schemas"]["WorklistRow"][];
+        };
+        /**
+         * WorklistRow
+         * @description One patient's row on the clinician worklist (AC-036): its combined risk tier, a
+         *     one-line reason for that tier, and how many months of history are reachable for
+         *     them. A row whose patient is in the Insufficient history state always carries that
+         *     tier and never Low (AC-037).
+         */
+        WorklistRow: {
+            personaId: components["schemas"]["PersonaId"];
+            /** Displayname */
+            displayName: string;
+            tier: components["schemas"]["RiskTier"];
+            /** Onelinereason */
+            oneLineReason: string;
+            /** Reachablehistorymonths */
+            reachableHistoryMonths: number;
         };
     };
     responses: never;
@@ -1332,6 +1379,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_worklist_worklist_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorklistResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a clinician may view the worklist. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

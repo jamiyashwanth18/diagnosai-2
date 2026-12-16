@@ -61,6 +61,8 @@ from app.schemas import (
     TimelineEntry,
     TrainModelResponse,
     VisitPrepResponse,
+    WorklistResponse,
+    WorklistRow,
 )
 
 SERVICES = {
@@ -1184,6 +1186,120 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         criteria=criteria,
         what_we_need=what_we_need,
     )
+
+
+def _one_line_reason(
+    *,
+    tier: RiskTier,
+    counter_evidence_present: bool,
+    history_insufficient: bool,
+) -> str:
+    """The single-sentence reason shown for a worklist row's tier (AC-036), mirroring
+    the branches _combine_risk_tier used to reach it so the two never disagree.
+    """
+    if tier == RiskTier.INSUFFICIENT_HISTORY:
+        if history_insufficient:
+            return "Reachable history too short to score confidently"
+        return "Complete the symptom intake to confirm this patient's risk"
+    if tier == RiskTier.HIGH:
+        return "Meets ASAS criteria with strong inflammatory pattern"
+    if tier == RiskTier.MODERATE:
+        if counter_evidence_present:
+            return "Positive symptom pattern but imaging findings weigh against axSpA"
+        return "Some inflammatory signals found but not enough to confirm axSpA"
+    return "No significant inflammatory signals found"
+
+
+def _reachable_history_months(session: Session, persona: Persona) -> int:
+    """How many months of history are reachable for this persona (AC-036): the span
+    from the point before which no records are reachable (AC-008), or the earliest
+    reachable record when the persona carries no such cutoff, to its latest dated
+    record, claim or intake entry. Zero when the persona has no dated entries yet.
+    """
+    real_entries = [entry for entry in get_timeline(session, persona) if not entry.is_gap]
+    if not real_entries:
+        return 0
+    start = (
+        persona.records_reachable_from
+        if persona.records_reachable_from is not None
+        else min(entry.date for entry in real_entries)
+    )
+    end = max(entry.date for entry in real_entries)
+    if end < start:
+        end = start
+    days = (end - start).total_seconds() / 86400
+    return round(days / 30.44)
+
+
+# Sort position for each tier on the worklist (AC-036): most urgent first. Insufficient
+# history sorts last -- it is not a risk level, so it is never ranked above Low (AC-037).
+_WORKLIST_TIER_ORDER: dict[RiskTier, int] = {
+    RiskTier.HIGH: 0,
+    RiskTier.MODERATE: 1,
+    RiskTier.LOW: 2,
+    RiskTier.INSUFFICIENT_HISTORY: 3,
+}
+
+
+def get_worklist(session: Session) -> WorklistResponse:
+    """Every ingested patient, sorted by combined risk tier from highest to lowest
+    (AC-036), each row showing the tier, a one-line reason and how many months of
+    history are reachable. A patient in the Insufficient history state is always
+    shown as such and never as Low (AC-037).
+    """
+    personas = session.scalars(
+        select(Persona).where(Persona.ingested_at.is_not(None)).order_by(Persona.id)
+    ).all()
+
+    rows: list[WorklistRow] = []
+    for persona in personas:
+        answered_keys = {
+            row.question_key
+            for row in session.scalars(
+                select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)
+            ).all()
+        }
+        intake_complete = len(answered_keys) >= len(INTAKE_QUESTIONS)
+
+        risk_result = _latest_risk_result(session, persona)
+        model_score = risk_result.model_score if risk_result is not None else None
+
+        criteria = evaluate_criteria(session, persona)
+        met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
+
+        evaluated_at = datetime.now(UTC)
+        _, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
+        counter_evidence_present = bool(evidence_against_rows)
+
+        history_span_days = _reachable_history_span_days(session, persona)
+        history_insufficient = (
+            history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS
+        )
+
+        tier = _combine_risk_tier(
+            met_criteria_count=met_criteria_count,
+            model_score=model_score,
+            counter_evidence_present=counter_evidence_present,
+            intake_complete=intake_complete,
+            history_insufficient=history_insufficient,
+        )
+        reason = _one_line_reason(
+            tier=tier,
+            counter_evidence_present=counter_evidence_present,
+            history_insufficient=history_insufficient,
+        )
+        rows.append(
+            WorklistRow(
+                persona_id=PersonaId(persona.id),
+                display_name=persona.display_name,
+                tier=tier,
+                one_line_reason=reason,
+                reachable_history_months=_reachable_history_months(session, persona),
+            )
+        )
+
+    rows.sort(key=lambda row: _WORKLIST_TIER_ORDER[row.tier])
+    return WorklistResponse(rows=rows)
 
 
 # Plain-language text for the visit-prep summary (AC-031), one per recognised

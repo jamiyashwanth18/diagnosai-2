@@ -19,6 +19,9 @@ class ApiError(NamedTuple):
 NOT_SIGNED_IN = ApiError(status.HTTP_401_UNAUTHORIZED, "Sign in first.")
 PERSONA_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Persona not found.")
 
+# GET /worklist: a signed-in caller who is not a clinician may not view the worklist.
+CLINICIAN_ONLY = ApiError(status.HTTP_403_FORBIDDEN, "Only a clinician may view the worklist.")
+
 # POST /auth/redeem: the invite link cannot be used (expired or already redeemed).
 INVITE_INVALID = ApiError(
     status.HTTP_400_BAD_REQUEST,

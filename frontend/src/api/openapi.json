@@ -754,6 +754,39 @@
         ]
       }
     },
+    "/worklist": {
+      "get": {
+        "tags": [
+          "Worklist"
+        ],
+        "summary": "Get Worklist",
+        "description": "Patients sorted by risk tier, each with its one-line reason and reachable\nhistory (AC-036, AC-037).",
+        "operationId": "get_worklist_worklist_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorklistResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "403": {
+            "description": "Only a clinician may view the worklist."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/health": {
       "get": {
         "summary": "Health",
@@ -1507,6 +1540,55 @@
         ],
         "title": "VisitPrepResponse",
         "description": "What GET /personas/{id}/visit-prep returns: a plain-language account of the\npatient's timeline, the patterns worth raising with the clinician, and suggested\nquestions to ask (AC-031). Never includes a risk tier, risk score or named likely\ndisease anywhere (AC-032, NFR-006)."
+      },
+      "WorklistResponse": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/WorklistRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rows"
+        ],
+        "title": "WorklistResponse",
+        "description": "What GET /worklist returns: every scored patient, sorted by risk tier from\nhighest to lowest (AC-036)."
+      },
+      "WorklistRow": {
+        "properties": {
+          "personaId": {
+            "$ref": "#/components/schemas/PersonaId"
+          },
+          "displayName": {
+            "type": "string",
+            "title": "Displayname"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/RiskTier"
+          },
+          "oneLineReason": {
+            "type": "string",
+            "title": "Onelinereason"
+          },
+          "reachableHistoryMonths": {
+            "type": "integer",
+            "title": "Reachablehistorymonths"
+          }
+        },
+        "type": "object",
+        "required": [
+          "personaId",
+          "displayName",
+          "tier",
+          "oneLineReason",
+          "reachableHistoryMonths"
+        ],
+        "title": "WorklistRow",
+        "description": "One patient's row on the clinician worklist (AC-036): its combined risk tier, a\none-line reason for that tier, and how many months of history are reachable for\nthem. A row whose patient is in the Insufficient history state always carries that\ntier and never Low (AC-037)."
       }
     },
     "securitySchemes": {
