@@ -174,3 +174,59 @@ describe("Case Summary: combined risk tier and counter-evidence", () => {
     expect(screen.queryByText("now: high")).not.toBeInTheDocument();
   });
 });
+
+describe("Case Summary: Insufficient history state", () => {
+  it("[AC-025] shows the 'what we need' list for a patient held at Insufficient history", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Insufficient history",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+        whatWeNeed: [
+          "The symptom intake finished, 4 of 11 questions answered so far",
+          "Records before February 2026 from Lakeshore Family Health",
+        ],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("now: insufficient history")).toBeInTheDocument();
+    });
+    expect(screen.getByText("What we need before this case can be scored")).toBeInTheDocument();
+    expect(
+      screen.getByText("The symptom intake finished, 4 of 11 questions answered so far"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Records before February 2026 from Lakeshore Family Health"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("now: low")).not.toBeInTheDocument();
+  });
+
+  it("[AC-025] shows a fallback message when the 'what we need' list is empty", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Insufficient history",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+        whatWeNeed: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("now: insufficient history")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("no 'what we need' items were returned for this case."),
+    ).toBeInTheDocument();
+  });
+});

@@ -754,6 +754,14 @@
             "type": "array",
             "title": "Suggestedworkup",
             "default": []
+          },
+          "whatWeNeed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Whatweneed",
+            "default": []
           }
         },
         "type": "object",
@@ -762,7 +770,7 @@
           "criteria"
         ],
         "title": "CaseSummaryResponse",
-        "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup."
+        "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup.\n\nWhen the tier is Insufficient history (AC-024), what_we_need names the concrete\nitems missing before the patient can be scored confidently, such as completing\nthe intake and supplying older records (AC-025). Empty for any other tier."
       },
       "CriterionResult": {
         "properties": {

@@ -909,6 +909,62 @@ RULES_POSITIVE_MET_COUNT = 2
 # counts as positive, feeding into the combined tier (AC-020).
 MODEL_POSITIVE_SCORE = 0.5
 
+# A persona's reachable history must span at least this many days (twelve months)
+# to be scored confidently; shorter or sparser history is Insufficient history,
+# never Low (AC-024).
+MIN_SUFFICIENT_HISTORY_DAYS = 365
+
+
+def _reachable_history_span_days(session: Session, persona: Persona) -> float | None:
+    """How many days the persona's reachable history spans, from the point before
+    which no records are reachable (AC-008) to its latest dated record or claim
+    entry. None when the persona carries no such reachable-from cutoff at all (its
+    whole history is reachable, so span is never sparse by this measure) or has no
+    dated entries after it.
+    """
+    if persona.records_reachable_from is None:
+        return None
+    rows = session.scalars(select(FhirResource).where(FhirResource.persona_id == persona.id)).all()
+    dates: list[datetime] = []
+    for row in rows:
+        if row.source == INTAKE_SOURCE:
+            continue
+        if row.source == CLAIM_SOURCE:
+            date_value = row.data.get("date")
+            if date_value:
+                dates.append(_parse_date(date_value))
+        else:
+            date_value = _record_date(row.data)
+            if date_value is not None:
+                dates.append(date_value)
+    if not dates:
+        return None
+    start = persona.records_reachable_from
+    end = max(dates)
+    if end < start:
+        end = start
+    return (end - start).total_seconds() / 86400
+
+
+def _what_we_need(
+    persona: Persona, *, intake_complete: bool, history_span_days: float | None
+) -> list[str]:
+    """The concrete items missing before this persona can be scored confidently
+    (AC-025): completing the intake, and/or supplying the older records that
+    would close its reachable-history gap.
+    """
+    items: list[str] = []
+    if not intake_complete:
+        items.append("Complete the symptom intake")
+    if history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS:
+        if persona.records_reachable_from is not None:
+            items.append(
+                f"Supply the records missing from before {persona.records_reachable_from:%B %Y}"
+            )
+        else:
+            items.append("Supply additional older records")
+    return items
+
 
 def _latest_risk_result(session: Session, persona: Persona) -> RiskResult | None:
     """The persona's most recently produced model score, or None when scoring has
@@ -979,14 +1035,17 @@ def _combine_risk_tier(
     model_score: float | None,
     counter_evidence_present: bool,
     intake_complete: bool,
+    history_insufficient: bool = False,
 ) -> RiskTier:
     """Merge the rules engine result and the model score into the single combined
-    risk tier (AC-020). Too little history to produce a confident result (the
-    patient's symptom intake is not yet complete) is Insufficient history. A
-    look-alike patient whose rules fire positive but whose imaging counter-evidence
-    weighs against axSpA is never shown as High (AC-021): at best Moderate.
+    risk tier (AC-020). Too little history to produce a confident result -- the
+    patient's symptom intake is not yet complete, or their reachable history is too
+    short or sparse to score confidently (AC-024) -- is Insufficient history, never
+    Low. A look-alike patient whose rules fire positive but whose imaging
+    counter-evidence weighs against axSpA is never shown as High (AC-021): at best
+    Moderate.
     """
-    if not intake_complete:
+    if not intake_complete or history_insufficient:
         return RiskTier.INSUFFICIENT_HISTORY
     rules_positive = met_criteria_count >= RULES_POSITIVE_MET_COUNT
     model_positive = model_score is not None and model_score >= MODEL_POSITIVE_SCORE
@@ -1024,11 +1083,23 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     imaging_evidence_for, evidence_against = _imaging_evidence_items(session, persona)
     evidence_for = _criteria_evidence_for(criteria) + imaging_evidence_for
 
+    history_span_days = _reachable_history_span_days(session, persona)
+    history_insufficient = (
+        history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS
+    )
+
     tier = _combine_risk_tier(
         met_criteria_count=met_criteria_count,
         model_score=model_score,
         counter_evidence_present=bool(evidence_against),
         intake_complete=intake_complete,
+        history_insufficient=history_insufficient,
+    )
+
+    what_we_need = (
+        _what_we_need(persona, intake_complete=intake_complete, history_span_days=history_span_days)
+        if tier == RiskTier.INSUFFICIENT_HISTORY
+        else []
     )
 
     return CaseSummaryResponse(
@@ -1036,6 +1107,7 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         evidence_for=evidence_for,
         evidence_against=evidence_against,
         criteria=criteria,
+        what_we_need=what_we_need,
     )
 
 

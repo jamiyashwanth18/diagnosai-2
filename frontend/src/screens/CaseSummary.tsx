@@ -383,6 +383,7 @@ export default function Screen() {
   const [criteriaState, setCriteriaState] = React.useState("loading");
   const [riskTier, setRiskTier] = React.useState(null);
   const [evidenceAgainst, setEvidenceAgainst] = React.useState([]);
+  const [whatWeNeed, setWhatWeNeed] = React.useState([]);
   const closeRef = React.useRef(null);
 
   const p = PERSONAS.find((x) => x.id === personaId);
@@ -409,11 +410,13 @@ export default function Screen() {
         setCriteriaState("error");
         setRiskTier(null);
         setEvidenceAgainst([]);
+        setWhatWeNeed([]);
         return;
       }
       setCriteria(data.criteria);
       setRiskTier(data.riskTier);
       setEvidenceAgainst(data.evidenceAgainst || []);
+      setWhatWeNeed(data.whatWeNeed || []);
       setCriteriaState("ready");
     })();
     return () => {
@@ -702,18 +705,24 @@ export default function Screen() {
               <h2 id="need-h" className="text-xl italic" style={{ fontFamily: brand.fontHeading }}>
                 What we need before this case can be scored
               </h2>
-              <ul className="mt-4 space-y-3">
-                {p.need.map((n) => (
-                  <li key={n} className="flex gap-3 text-base leading-relaxed">
-                    <span
-                      className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
-                      style={{ backgroundColor: brand.accentColor }}
-                      aria-hidden="true"
-                    />
-                    {n}
-                  </li>
-                ))}
-              </ul>
+              {whatWeNeed.length ? (
+                <ul className="mt-4 space-y-3">
+                  {whatWeNeed.map((n) => (
+                    <li key={n} className="flex gap-3 text-base leading-relaxed">
+                      <span
+                        className="mt-1.5 h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: brand.accentColor }}
+                        aria-hidden="true"
+                      />
+                      {n}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-4 text-sm" style={{ color: brand.neutralColor }}>
+                  no 'what we need' items were returned for this case.
+                </p>
+              )}
               <Button
                 variant="secondary"
                 className="atr-focus mt-5 h-11 rounded-full"

@@ -318,6 +318,10 @@ export interface components {
          *     (AC-020), the top evidence for and against it (AC-021), the full recognised
          *     ASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),
          *     any conflicting labels across sources, and the suggested workup.
+         *
+         *     When the tier is Insufficient history (AC-024), what_we_need names the concrete
+         *     items missing before the patient can be scored confidently, such as completing
+         *     the intake and supplying older records (AC-025). Empty for any other tier.
          */
         CaseSummaryResponse: {
             riskTier: components["schemas"]["RiskTier"];
@@ -343,6 +347,11 @@ export interface components {
              * @default []
              */
             suggestedWorkup: string[];
+            /**
+             * Whatweneed
+             * @default []
+             */
+            whatWeNeed: string[];
         };
         /**
          * CriterionResult
