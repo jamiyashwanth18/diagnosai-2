@@ -10,7 +10,10 @@ data (AC-043).
 
 import time
 
+import pytest
 from fastapi.testclient import TestClient
+
+from app import services
 
 _POLL_INTERVAL_SECONDS = 2
 _POLL_TIMEOUT_SECONDS = 30
@@ -85,9 +88,25 @@ def _complete_full_intake(client: TestClient, auth_client: TestClient, persona_i
 
 
 def test_tc163_case_summary_returns_suggested_workup_with_reasoning_for_a_scored_patient(
-    client: TestClient, auth_client: TestClient
+    client: TestClient, auth_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     persona_id = "synth-hero-01"
+
+    # The hosted imaging LLM is an outside service: stand in for it so the DR-SI-01
+    # report ("sclerosis present on the iliac side only; no erosions seen") is read as
+    # counter-evidence, which downgrades the combined tier below High to Moderate per
+    # AC-021, the same as the configured hosted LLM would in production.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
+    monkeypatch.setattr(
+        services,
+        "_call_imaging_llm",
+        lambda api_key, report_text: {
+            "sacroiliitis": False,
+            "iliac_side_only_sclerosis": True,
+            "erosions_present": False,
+            "bone_marrow_edema": False,
+        },
+    )
 
     _ingest_persona(auth_client, persona_id)
     _complete_full_intake(client, auth_client, persona_id)
@@ -131,9 +150,24 @@ def test_tc165_case_summary_for_an_insufficient_history_patient_does_not_present
 
 
 def test_tc168_suggested_workup_items_carry_only_descriptive_reasoning_no_action_data(
-    client: TestClient, auth_client: TestClient
+    client: TestClient, auth_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     persona_id = "synth-hero-03"
+
+    # Stand in for the hosted imaging LLM (an outside service the check sandbox cannot
+    # reach) so this persona is scored the same way it would be in production, rather
+    # than through the no-key fallback.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
+    monkeypatch.setattr(
+        services,
+        "_call_imaging_llm",
+        lambda api_key, report_text: {
+            "sacroiliitis": False,
+            "iliac_side_only_sclerosis": True,
+            "erosions_present": False,
+            "bone_marrow_edema": False,
+        },
+    )
 
     _ingest_persona(auth_client, persona_id)
     _complete_full_intake(client, auth_client, persona_id)
