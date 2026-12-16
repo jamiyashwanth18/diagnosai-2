@@ -45,6 +45,7 @@ from app.models import EvidenceItem as EvidenceItemRow
 from app.models import Session as SessionModel
 from app.schemas import (
     CaseSummaryResponse,
+    ConflictingLabel,
     CriterionResult,
     CriterionStatus,
     EvidenceItem,
@@ -1105,6 +1106,32 @@ def _to_evidence_item(row: EvidenceItemRow) -> EvidenceItem:
     return EvidenceItem(id=row.id, description=row.description, date=row.date, source=row.source)
 
 
+def _conflicting_labels(session: Session, persona: Persona) -> list[ConflictingLabel]:
+    """Record labels already in the persona's chart that conflict with the axSpA
+    signal (AC-041, for example a fibromyalgia label alongside enthesitis and NSAID
+    response), each paired with a plain-language note on why it may not fully
+    explain the findings pointing toward axSpA. Empty when the persona's Condition
+    entries carry no such label.
+    """
+    rows = session.scalars(
+        select(FhirResource).where(
+            FhirResource.persona_id == persona.id,
+            FhirResource.resource_type == "Condition",
+        )
+    ).all()
+    labels: list[ConflictingLabel] = []
+    seen: set[str] = set()
+    for row in rows:
+        text = ((row.data.get("code") or {}).get("text") or "").strip()
+        if not text or text in seen:
+            continue
+        note = axspa.conflicting_label_note(text)
+        if note is not None:
+            labels.append(ConflictingLabel(label=text, note=note))
+            seen.add(text)
+    return labels
+
+
 def _combine_risk_tier(
     *,
     met_criteria_count: int,
@@ -1196,6 +1223,7 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         evidence_for=evidence_for,
         evidence_against=evidence_against,
         criteria=criteria,
+        conflicting_labels=_conflicting_labels(session, persona),
         what_we_need=what_we_need,
     )
 

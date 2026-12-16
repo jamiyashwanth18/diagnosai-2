@@ -410,7 +410,7 @@ export interface components {
              * Conflictinglabels
              * @default []
              */
-            conflictingLabels: string[];
+            conflictingLabels: components["schemas"]["ConflictingLabel"][];
             /**
              * Suggestedworkup
              * @default []
@@ -421,6 +421,19 @@ export interface components {
              * @default []
              */
             whatWeNeed: string[];
+        };
+        /**
+         * ConflictingLabel
+         * @description One label already in the patient's record that conflicts with the axSpA
+         *     signal (AC-041), for example a fibromyalgia label alongside enthesitis and
+         *     NSAID response, paired with a plain-language note on why it may not fully
+         *     explain the findings pointing toward axSpA.
+         */
+        ConflictingLabel: {
+            /** Label */
+            label: string;
+            /** Note */
+            note: string;
         };
         /**
          * CriterionResult

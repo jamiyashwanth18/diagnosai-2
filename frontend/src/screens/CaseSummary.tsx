@@ -395,6 +395,7 @@ export default function Screen() {
   const [evidenceFor, setEvidenceFor] = React.useState([]);
   const [evidenceAgainst, setEvidenceAgainst] = React.useState([]);
   const [whatWeNeed, setWhatWeNeed] = React.useState([]);
+  const [conflictingLabels, setConflictingLabels] = React.useState([]);
   const closeRef = React.useRef(null);
 
   const p = PERSONAS.find((x) => x.id === personaId);
@@ -423,6 +424,7 @@ export default function Screen() {
         setEvidenceFor([]);
         setEvidenceAgainst([]);
         setWhatWeNeed([]);
+        setConflictingLabels([]);
         return;
       }
       setCriteria(data.criteria);
@@ -430,6 +432,7 @@ export default function Screen() {
       setEvidenceFor(data.evidenceFor || []);
       setEvidenceAgainst(data.evidenceAgainst || []);
       setWhatWeNeed(data.whatWeNeed || []);
+      setConflictingLabels(data.conflictingLabels || []);
       setCriteriaState("ready");
     })();
     return () => {
@@ -773,7 +776,7 @@ export default function Screen() {
             </section>
           ) : null}
 
-          {p.conflicts.length ? (
+          {criteriaState === "ready" && conflictingLabels.length ? (
             <section
               aria-labelledby="conf-h"
               className="p-6"
@@ -788,14 +791,9 @@ export default function Screen() {
                 not fit
               </h2>
               <ul className="mt-4 space-y-4">
-                {p.conflicts.map((c) => (
+                {conflictingLabels.map((c) => (
                   <li key={c.label}>
-                    <p className="text-base font-semibold">
-                      {c.label}{" "}
-                      <span className="font-normal" style={{ color: brand.neutralColor }}>
-                        , {c.when}
-                      </span>
-                    </p>
+                    <p className="text-base font-semibold">{c.label}</p>
                     <p className="mt-1 max-w-2xl text-base leading-relaxed">{c.note}</p>
                   </li>
                 ))}

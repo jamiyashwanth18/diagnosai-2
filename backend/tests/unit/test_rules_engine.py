@@ -223,3 +223,46 @@ def test_ac025_what_we_need_is_empty_for_any_other_tier(db_session: Session) -> 
 
     assert result.risk_tier != RiskTier.INSUFFICIENT_HISTORY
     assert result.what_we_need == []
+
+
+def test_ac041_fibromyalgia_label_surfaced_with_an_explanatory_note(db_session: Session) -> None:
+    # synth-hero-03's bundle carries a Fibromyalgia Condition entry alongside an
+    # Enthesitis one and a marked NSAID response.
+    persona = _persona(db_session, "synth-hero-03")
+    services.ingest_persona_bundle(db_session, persona)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona)
+
+    result = services.get_case_summary(db_session, persona)
+
+    labels = {label.label: label.note for label in result.conflicting_labels}
+    assert "Fibromyalgia" in labels
+    assert labels["Fibromyalgia"]
+
+
+def test_ac041_no_conflicting_label_is_invented_when_none_is_recorded(
+    db_session: Session,
+) -> None:
+    # synth-hero-01's bundle carries no fibromyalgia or other conflicting label.
+    persona = _persona(db_session, "synth-hero-01")
+    services.ingest_persona_bundle(db_session, persona)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.conflicting_labels == []
+
+
+def test_ac041_repeated_evaluation_returns_the_same_conflicting_labels(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session, "synth-hero-03")
+    services.ingest_persona_bundle(db_session, persona)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona)
+
+    first = services.get_case_summary(db_session, persona)
+    second = services.get_case_summary(db_session, persona)
+
+    assert first.conflicting_labels == second.conflicting_labels

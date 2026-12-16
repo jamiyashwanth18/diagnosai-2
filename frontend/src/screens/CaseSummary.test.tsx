@@ -435,6 +435,59 @@ describe("Case Summary: Insufficient history state", () => {
   });
 });
 
+describe("Case Summary: conflicting labels", () => {
+  it("[AC-041] surfaces a conflicting record label with a plain note on why it may not fully explain the findings", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Moderate",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [
+          {
+            label: "Fibromyalgia",
+            note: "Fibromyalgia does not explain the alternating buttock pain, the night waking that settles on standing, or the full response to naproxen.",
+          },
+        ],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("Fibromyalgia")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(
+        "Fibromyalgia does not explain the alternating buttock pain, the night waking that settles on standing, or the full response to naproxen.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-041] shows no conflicting-label section when none are returned", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Low",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("now: low")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText("Labels already in the record that may not fit"),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("Case Summary: shared case link routing", () => {
   it("[AC-034] opening a shared case link lands on the clinician case view for that patient", async () => {
     vi.mocked(api.GET).mockResolvedValue(apiOk({ criteria: [], riskTier: "Low" }));

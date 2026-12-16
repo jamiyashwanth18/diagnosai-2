@@ -897,7 +897,7 @@
           },
           "conflictingLabels": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ConflictingLabel"
             },
             "type": "array",
             "title": "Conflictinglabels",
@@ -927,6 +927,25 @@
         ],
         "title": "CaseSummaryResponse",
         "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup.\n\nWhen the tier is Insufficient history (AC-024), what_we_need names the concrete\nitems missing before the patient can be scored confidently, such as completing\nthe intake and supplying older records (AC-025). Empty for any other tier."
+      },
+      "ConflictingLabel": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "note"
+        ],
+        "title": "ConflictingLabel",
+        "description": "One label already in the patient's record that conflicts with the axSpA\nsignal (AC-041), for example a fibromyalgia label alongside enthesitis and\nNSAID response, paired with a plain-language note on why it may not fully\nexplain the findings pointing toward axSpA."
       },
       "CriterionResult": {
         "properties": {

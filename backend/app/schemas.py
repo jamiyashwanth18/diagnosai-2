@@ -264,6 +264,17 @@ class EvidenceItem(ApiModel):
     source: str
 
 
+class ConflictingLabel(ApiModel):
+    """One label already in the patient's record that conflicts with the axSpA
+    signal (AC-041), for example a fibromyalgia label alongside enthesitis and
+    NSAID response, paired with a plain-language note on why it may not fully
+    explain the findings pointing toward axSpA.
+    """
+
+    label: str
+    note: str
+
+
 class EvidenceSourceResponse(ApiModel):
     """What GET /personas/{id}/evidence/{evidence_id}/source returns: the source
     timeline entry an evidence item is linked to (AC-022), so a clinician can drill
@@ -290,7 +301,7 @@ class CaseSummaryResponse(ApiModel):
     evidence_for: list[EvidenceItem] = []
     evidence_against: list[EvidenceItem] = []
     criteria: list[CriterionResult]
-    conflicting_labels: list[str] = []
+    conflicting_labels: list[ConflictingLabel] = []
     suggested_workup: list[str] = []
     what_we_need: list[str] = []
 
