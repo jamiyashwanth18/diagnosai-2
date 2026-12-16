@@ -11,17 +11,19 @@
 | POST | /auth/redeem | redeem | `backend/app/routers/auth.py:24` | — |
 | GET | /health | health | `backend/app/main.py:94` | Liveness probe, and the only route here that is not a stub. |
 | POST | /model/train | train_model | `backend/app/routers/model.py:21` | — |
-| GET | /personas | list_personas | `backend/app/routers/personas.py:106` | The synthetic demo personas (synth-hero-01..06) for the persona-pick screen. |
-| GET | /personas/{id}/case-summary | get_case_summary | `backend/app/routers/personas.py:197` | The clinician one-page summary of the persona's recognised ASAS/SPARTAN |
-| GET | /personas/{id}/evidence/{evidence_id}/source | get_evidence_source | `backend/app/routers/personas.py:211` | — |
-| POST | /personas/{id}/ingest | ingest_persona | `backend/app/routers/personas.py:112` | Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims. |
-| GET | /personas/{id}/ingest-summary | get_ingest_summary | `backend/app/routers/personas.py:121` | — |
-| GET | /personas/{id}/intake | get_intake | `backend/app/routers/personas.py:161` | The symptom intake questions, each with its answer options and 'why we ask' |
-| POST | /personas/{id}/intake/submit | submit_intake | `backend/app/routers/personas.py:185` | Finalize the intake: add each saved answer to the timeline tagged 'You told us' |
-| PUT | /personas/{id}/intake/{question_key} | save_intake_answer | `backend/app/routers/personas.py:171` | — |
-| POST | /personas/{id}/share | share_persona | `backend/app/routers/personas.py:237` | Generate a shareable link and a QR code for the patient's prepared case |
-| GET | /personas/{id}/timeline | read_timeline | `backend/app/routers/personas.py:140` | The persona's records, claims and intake answers merged into one date-ordered |
-| GET | /personas/{id}/visit-prep | get_visit_prep | `backend/app/routers/personas.py:223` | The patient's visit-prep summary: a plain-language account of their timeline, |
+| GET | /personas | list_personas | `backend/app/routers/personas.py:128` | The synthetic demo personas (synth-hero-01..06) for the persona-pick screen. |
+| GET | /personas/{id}/case-summary | get_case_summary | `backend/app/routers/personas.py:219` | The clinician one-page summary of the persona's recognised ASAS/SPARTAN |
+| POST | /personas/{id}/decision | record_decision | `backend/app/routers/personas.py:290` | — |
+| GET | /personas/{id}/evidence/{evidence_id}/source | get_evidence_source | `backend/app/routers/personas.py:233` | — |
+| POST | /personas/{id}/ingest | ingest_persona | `backend/app/routers/personas.py:134` | Enqueue the ingest-score pipeline over the persona's supplied FHIR bundle and claims. |
+| GET | /personas/{id}/ingest-summary | get_ingest_summary | `backend/app/routers/personas.py:143` | — |
+| GET | /personas/{id}/intake | get_intake | `backend/app/routers/personas.py:183` | The symptom intake questions, each with its answer options and 'why we ask' |
+| POST | /personas/{id}/intake/submit | submit_intake | `backend/app/routers/personas.py:207` | Finalize the intake: add each saved answer to the timeline tagged 'You told us' |
+| PUT | /personas/{id}/intake/{question_key} | save_intake_answer | `backend/app/routers/personas.py:193` | — |
+| POST | /personas/{id}/share | share_persona | `backend/app/routers/personas.py:259` | Generate a shareable link and a QR code for the patient's prepared case |
+| GET | /personas/{id}/timeline | read_timeline | `backend/app/routers/personas.py:162` | The persona's records, claims and intake answers merged into one date-ordered |
+| GET | /personas/{id}/visit-prep | get_visit_prep | `backend/app/routers/personas.py:245` | The patient's visit-prep summary: a plain-language account of their timeline, |
+| POST | /personas/{id}/workup-outcome | record_workup_outcome | `backend/app/routers/personas.py:273` | — |
 | GET | /worklist | get_worklist | `backend/app/routers/worklist.py:30` | — |
 <!-- sdlc:auto:end endpoints -->
 
@@ -30,8 +32,6 @@
 
 - GET /personas/{id}/odyssey-replay
 - GET /personas/{id}/patient-update
-- POST /personas/{id}/decision
-- POST /personas/{id}/workup-outcome
 
 **Code only:**
 
@@ -40,5 +40,5 @@
 <!-- sdlc:auto:end drift -->
 
 <!-- sdlc:auto:start source -->
-Generated from commit `371fd8a`
+Generated from commit `06c12f4`
 <!-- sdlc:auto:end source -->
