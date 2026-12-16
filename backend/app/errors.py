@@ -61,3 +61,10 @@ PERSONA_NOT_SCORED = ApiError(
 # GET /personas/{id}/evidence/{evidence_id}/source: the evidence item id does not match
 # any evidence item for this persona.
 EVIDENCE_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Evidence item not found.")
+
+# POST /personas/{id}/share: the case cannot be shared until the patient's visit-prep
+# summary is complete.
+SHARE_NOT_READY = ApiError(
+    status.HTTP_400_BAD_REQUEST,
+    "Complete the visit-prep summary before sharing this case.",
+)

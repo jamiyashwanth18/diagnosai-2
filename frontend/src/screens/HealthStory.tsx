@@ -35,16 +35,6 @@ const PROV = {
   "You told us": { label: "you told us", bg: gold(0.3) },
 };
 
-const QR_CELLS = (() => {
-  let s = 20261118;
-  const out = [];
-  for (let i = 0; i < 441; i++) {
-    s = (s * 1103515245 + 12345) % 2147483648;
-    out.push((s >>> 13) % 100 < 46);
-  }
-  return out;
-})();
-
 const fmt = (iso) => {
   const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const d = new Date(iso);
@@ -59,6 +49,7 @@ export default function Screen() {
   const [recs, setRecs] = React.useState("partial");
   const [shareOpen, setShareOpen] = React.useState(false);
   const [share, setShare] = React.useState("idle");
+  const [shareData, setShareData] = React.useState(null);
   const [copied, setCopied] = React.useState(false);
   const [questions, setQuestions] = React.useState([]);
   const [timeline, setTimeline] = React.useState(null);
@@ -137,11 +128,30 @@ export default function Screen() {
     timers.current.push(t);
   };
 
+  const loadShare = React.useCallback(() => {
+    let cancelled = false;
+    setShare("creating");
+    (async () => {
+      const { data, error } = await api.POST("/personas/{id}/share", {
+        params: { path: { id: TIMELINE_PERSONA_ID } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setShare("error");
+        return;
+      }
+      setShareData(data);
+      setShare("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const openShare = () => {
     setShareOpen(true);
-    if (share === "idle") {
-      setShare("creating");
-      push(() => setShare("ready"), 700);
+    if (share === "idle" || share === "error") {
+      loadShare();
     }
   };
 
@@ -277,7 +287,25 @@ export default function Screen() {
               </div>
             )}
 
-            {share === "ready" && (
+            {share === "error" && (
+              <div className="ds-rise mt-5">
+                <Empty
+                  title="we could not create your sharing link"
+                  description="something went wrong generating your shareable link and QR code. try again in a moment."
+                  action={
+                    <Button
+                      onClick={loadShare}
+                      className={"rounded-full px-6 py-3 text-base font-semibold " + focusable}
+                      style={{ backgroundColor: INK, color: CREAM, outlineColor: INK }}
+                    >
+                      try again
+                    </Button>
+                  }
+                />
+              </div>
+            )}
+
+            {share === "ready" && shareData && (
               <div className="ds-rise mt-5 flex flex-col gap-6 sm:flex-row sm:items-start">
                 <div className="flex-1">
                   <p
@@ -285,14 +313,13 @@ export default function Screen() {
                     style={{ color: tint(0.88) }}
                   >
                     your clinician opens this and lands on your timeline and the notes you prepared.
-                    it stops working on 25 Dec 2026, and you can stop it sooner from this page.
                   </p>
                   <p className="mt-4 text-sm font-semibold">link for your clinician</p>
                   <p
                     className="mt-2 break-all rounded-[20px] px-4 py-3 text-sm"
                     style={{ backgroundColor: CREAM, fontVariantNumeric: "tabular-nums" }}
                   >
-                    diagnosai.health/story/&lt;share-link-code&gt;
+                    {shareData.shareUrl}
                   </p>
                   <Button
                     onClick={() => setCopied(true)}
@@ -311,30 +338,12 @@ export default function Screen() {
                   )}
                 </div>
                 <figure className="shrink-0">
-                  <svg
-                    viewBox="0 0 21 21"
-                    role="img"
-                    aria-label="QR code that opens your shared story"
+                  <img
+                    src={shareData.qrPngUrl}
+                    alt="QR code that opens your shared story"
                     className="h-32 w-32 rounded-[18px] p-2"
                     style={{ backgroundColor: CREAM }}
-                  >
-                    {QR_CELLS.map((on, i) => {
-                      const r = Math.floor(i / 21),
-                        c = i % 21;
-                      const fin = (r < 7 && c < 7) || (r < 7 && c > 13) || (r > 13 && c < 7);
-                      const ring =
-                        fin &&
-                        (r % 7 === 0 ||
-                          c % 7 === 0 ||
-                          r % 7 === 6 ||
-                          c % 7 === 6 ||
-                          (r % 7 >= 2 && r % 7 <= 4 && c % 7 >= 2 && c % 7 <= 4));
-                      const dark = fin ? ring : on;
-                      return dark ? (
-                        <rect key={i} x={c} y={r} width="1" height="1" fill={INK} />
-                      ) : null;
-                    })}
-                  </svg>
+                  />
                   <figcaption className="mt-2 text-center text-xs" style={{ color: tint(0.75) }}>
                     scan at the desk
                   </figcaption>

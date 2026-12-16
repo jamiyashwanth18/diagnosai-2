@@ -57,6 +57,7 @@ export default function App() {
           <Route path="/intake" element={<Intake />} />
           <Route path="/worklist" element={<Worklist />} />
           <Route path="/case-summary" element={<CaseSummary />} />
+          <Route path="/case-summary/:personaId" element={<CaseSummary />} />
           <Route path="/odyssey-replay" element={<OdysseyReplay />} />
           <Route path="*" element={<Navigate to="/start" replace />} />
         </Routes>

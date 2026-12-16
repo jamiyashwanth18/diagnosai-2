@@ -292,6 +292,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share Persona
+         * @description Generate a shareable link and a QR code for the patient's prepared case
+         *     (AC-033), so a clinician who opens the link or scans the code reaches the
+         *     clinician case view for that patient (AC-034); no real EHR inbox or
+         *     referral-network integration is involved. Raises SHARE_NOT_READY when the
+         *     patient's visit-prep summary is not yet complete.
+         */
+        post: operations["share_persona_personas__id__share_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model/train": {
         parameters: {
             query?: never;
@@ -649,6 +673,19 @@ export interface components {
          * @enum {string}
          */
         RiskTier: "High" | "Moderate" | "Low" | "Insufficient history";
+        /**
+         * ShareResponse
+         * @description What POST /personas/{id}/share returns: a shareable link and a QR code image
+         *     link for the patient's prepared case (AC-033), so a clinician who opens the link
+         *     or scans the code reaches the clinician case view for that patient (AC-034). No
+         *     real EHR inbox or referral-network integration is involved.
+         */
+        ShareResponse: {
+            /** Shareurl */
+            shareUrl: string;
+            /** Qrpngurl */
+            qrPngUrl: string;
+        };
         /**
          * SkippedResourceCount
          * @description One unsupported FHIR resource type found in the bundle, and how many entries of it.
@@ -1311,6 +1348,58 @@ export interface operations {
                 };
             };
             /** @description Complete intake before requesting the visit-prep summary. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    share_persona_personas__id__share_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareResponse"];
+                };
+            };
+            /** @description Complete the visit-prep summary before sharing this case. */
             400: {
                 headers: {
                     [name: string]: unknown;

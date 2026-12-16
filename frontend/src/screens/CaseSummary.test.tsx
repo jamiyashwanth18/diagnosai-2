@@ -1,5 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
@@ -16,6 +16,16 @@ function renderScreen() {
   render(
     <MemoryRouter>
       <Screen />
+    </MemoryRouter>,
+  );
+}
+
+function renderSharedCase(personaId: string) {
+  render(
+    <MemoryRouter initialEntries={["/case-summary/" + personaId]}>
+      <Routes>
+        <Route path="/case-summary/:personaId" element={<Screen />} />
+      </Routes>
     </MemoryRouter>,
   );
 }
@@ -371,5 +381,36 @@ describe("Case Summary: Insufficient history state", () => {
     expect(
       screen.getByText("no 'what we need' items were returned for this case."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Case Summary: shared case link routing", () => {
+  it("[AC-034] opening a shared case link lands on the clinician case view for that patient", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({ criteria: [], riskTier: "Low" }));
+
+    renderSharedCase("synth-hero-01");
+
+    await waitFor(() => {
+      expect(screen.getByText("Dana Whitfield, 34, back pain since age 24")).toBeInTheDocument();
+    });
+    expect(vi.mocked(api.GET)).toHaveBeenCalledWith(
+      "/personas/{id}/case-summary",
+      expect.objectContaining({ params: { path: { id: "synth-hero-01" } } }),
+    );
+  });
+
+  it("[AC-034] no EHR inbox or referral-network integration appears on the shared case view", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiOk({ criteria: [], riskTier: "Low" }));
+
+    renderSharedCase("synth-hero-03");
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Priya Raghunathan, 38, two pregnancies, sclerosis on pelvic imaging"),
+      ).toBeInTheDocument();
+    });
+
+    const body = document.body.textContent ?? "";
+    expect(body.toLowerCase()).not.toMatch(/ehr inbox|referral network/);
   });
 });

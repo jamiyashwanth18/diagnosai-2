@@ -317,6 +317,17 @@ class WorklistResponse(ApiModel):
     rows: list[WorklistRow]
 
 
+class ShareResponse(ApiModel):
+    """What POST /personas/{id}/share returns: a shareable link and a QR code image
+    link for the patient's prepared case (AC-033), so a clinician who opens the link
+    or scans the code reaches the clinician case view for that patient (AC-034). No
+    real EHR inbox or referral-network integration is involved.
+    """
+
+    share_url: str
+    qr_png_url: str
+
+
 class VisitPrepResponse(ApiModel):
     """What GET /personas/{id}/visit-prep returns: a plain-language account of the
     patient's timeline, the patterns worth raising with the clinician, and suggested

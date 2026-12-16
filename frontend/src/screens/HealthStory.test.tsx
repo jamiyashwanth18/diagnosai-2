@@ -40,6 +40,7 @@ async function openPrepTab() {
 
 beforeEach(() => {
   vi.mocked(api.GET).mockReset();
+  vi.mocked(api.POST).mockReset();
 });
 
 describe("Your Health Story", () => {
@@ -256,5 +257,50 @@ describe("Your Health Story", () => {
     expect(body.toLowerCase()).not.toMatch(
       /risk score|risk tier|axial spondyloarthritis|ankylosing spondylitis/,
     );
+  });
+
+  it("[AC-033] generates and shows a shareable link and QR code when the patient shares their case", async () => {
+    stubApi();
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        shareUrl: "https://diagnosai.health/story/abc123",
+        qrPngUrl: "https://diagnosai.health/story/abc123/qr.png",
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("nothing in your health story yet")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText("share with my clinician"));
+
+    await waitFor(() => {
+      expect(screen.getByText("https://diagnosai.health/story/abc123")).toBeInTheDocument();
+    });
+    expect(screen.getByAltText("QR code that opens your shared story")).toHaveAttribute(
+      "src",
+      "https://diagnosai.health/story/abc123/qr.png",
+    );
+  });
+
+  it("[AC-033] shows an error state when the sharing link cannot be created", async () => {
+    stubApi();
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError({ detail: "Complete the visit-prep summary before sharing this case." }, 400),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("nothing in your health story yet")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByText("share with my clinician"));
+
+    await waitFor(() => {
+      expect(screen.getByText("we could not create your sharing link")).toBeInTheDocument();
+    });
   });
 });

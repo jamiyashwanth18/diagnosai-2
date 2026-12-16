@@ -24,6 +24,7 @@ from app.errors import (
     NOT_SIGNED_IN,
     PERSONA_NOT_FOUND,
     PERSONA_NOT_SCORED,
+    SHARE_NOT_READY,
     VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import Persona
@@ -37,6 +38,7 @@ from app.schemas import (
     IntakeResponse,
     IntakeSubmitResponse,
     PersonaRead,
+    ShareResponse,
     SkippedResourceCount,
     TimelineResponse,
     VisitPrepResponse,
@@ -48,6 +50,7 @@ from app.services import get_timeline, ingest_summary
 from app.services import get_visit_prep as run_get_visit_prep
 from app.services import ingest_persona as run_ingest_persona
 from app.services import save_intake_answer as run_save_intake_answer
+from app.services import share_case as run_share_case
 from app.services import submit_intake as run_submit_intake
 
 router = APIRouter(prefix="/personas", tags=["Personas"], dependencies=[Depends(current_identity)])
@@ -85,6 +88,11 @@ _CASE_SUMMARY_ERROR_RESPONSES = {
 _EVIDENCE_SOURCE_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
     EVIDENCE_NOT_FOUND.status_code: {"description": EVIDENCE_NOT_FOUND.detail},
+}
+
+_SHARE_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    SHARE_NOT_READY.status_code: {"description": SHARE_NOT_READY.detail},
 }
 
 
@@ -222,5 +230,19 @@ def get_visit_prep(id: str, session: Annotated[Session, Depends(get_db)]) -> Vis
     """
     persona = _get_persona(session, id)
     result = run_get_visit_prep(session, persona)
+    session.commit()
+    return result
+
+
+@router.post("/{id}/share", responses=_SHARE_ERROR_RESPONSES)
+def share_persona(id: str, session: Annotated[Session, Depends(get_db)]) -> ShareResponse:
+    """Generate a shareable link and a QR code for the patient's prepared case
+    (AC-033), so a clinician who opens the link or scans the code reaches the
+    clinician case view for that patient (AC-034); no real EHR inbox or
+    referral-network integration is involved. Raises SHARE_NOT_READY when the
+    patient's visit-prep summary is not yet complete.
+    """
+    persona = _get_persona(session, id)
+    result = run_share_case(session, persona)
     session.commit()
     return result
