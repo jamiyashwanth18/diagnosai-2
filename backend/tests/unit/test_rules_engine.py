@@ -1,14 +1,40 @@
 """Unit tests for the ASAS/SPARTAN rules engine (US-007) in app/services.py."""
 
+from datetime import UTC, datetime
+from uuid import uuid4
+
 from sqlalchemy.orm import Session
 
 from app import services
-from app.models import CriteriaResult, Persona
-from app.schemas import CriterionStatus
+from app.models import CriteriaResult, ModelArtifact, Persona, RiskResult
+from app.schemas import CriterionStatus, RiskTier
 
 
 def _persona(db_session: Session, id: str = "synth-hero-03") -> Persona:
     return db_session.get(Persona, id)
+
+
+def _add_model_score(db_session: Session, persona: Persona, score: float = 0.5) -> None:
+    artifact = ModelArtifact(
+        id=str(uuid4()),
+        version="v0.1",
+        dataset_version="v0.1",
+        feature_count=9,
+        artifact_blob=b"",
+        trained_at=datetime.now(UTC),
+    )
+    db_session.add(artifact)
+    db_session.flush()
+    db_session.add(
+        RiskResult(
+            id=str(uuid4()),
+            persona_id=persona.id,
+            model_artifact_id=artifact.id,
+            model_score=score,
+            created_at=datetime.now(UTC),
+        )
+    )
+    db_session.flush()
 
 
 def _answer_all_asas_supportive(db_session: Session, persona: Persona) -> None:
@@ -137,7 +163,63 @@ def test_ac017_get_case_summary_returns_every_recognised_criterion(
     db_session: Session,
 ) -> None:
     persona = _persona(db_session)
+    _add_model_score(db_session, persona)
 
     result = services.get_case_summary(db_session, persona)
 
     assert {c.name for c in result.criteria} == set(services.CRITERIA_NAMES)
+
+
+def test_ac024_sparse_reachable_history_is_insufficient_never_low(db_session: Session) -> None:
+    # synth-hero-06 (0016_synth_hero_06_sparse_history) has a reachable history that
+    # spans only ten months, 1 January 2024 to 31 October 2024.
+    persona = _persona(db_session, "synth-hero-06")
+    services.ingest_persona_bundle(db_session, persona)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier == RiskTier.INSUFFICIENT_HISTORY
+    assert result.risk_tier != RiskTier.LOW
+
+
+def test_ac024_a_persona_with_no_reachable_history_cutoff_is_not_insufficient(
+    db_session: Session,
+) -> None:
+    # synth-hero-01 carries no records_reachable_from: its whole history is reachable,
+    # so it is never flagged as sparse by this measure.
+    persona = _persona(db_session, "synth-hero-01")
+    services.ingest_persona_bundle(db_session, persona)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier != RiskTier.INSUFFICIENT_HISTORY
+
+
+def test_ac025_what_we_need_names_the_intake_and_the_missing_older_records(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session, "synth-hero-06")
+    services.ingest_persona_bundle(db_session, persona)
+    # Intake is left incomplete, as well as the history being sparse.
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier == RiskTier.INSUFFICIENT_HISTORY
+    needs = " ".join(result.what_we_need).lower()
+    assert "intake" in needs
+    assert "january 2024" in needs
+
+
+def test_ac025_what_we_need_is_empty_for_any_other_tier(db_session: Session) -> None:
+    persona = _persona(db_session)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier != RiskTier.INSUFFICIENT_HISTORY
+    assert result.what_we_need == []

@@ -114,3 +114,262 @@ describe("Case Summary: ASAS/SPARTAN criteria", () => {
     });
   });
 });
+
+describe("Case Summary: evidence for and against, each traceable to a source", () => {
+  it("[AC-022] lists the top evidence for and against axSpA, each named to its source with a date", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [
+          {
+            id: "ev-1",
+            description: "HLA-B27 positive",
+            date: "2023-11-02T00:00:00Z",
+            source: "Record",
+          },
+        ],
+        evidenceAgainst: [
+          {
+            id: "ev-2",
+            description: "No uveitis, psoriasis or IBD reported",
+            date: "2026-11-28T00:00:00Z",
+            source: "You told us",
+          },
+        ],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("HLA-B27 positive")).toBeInTheDocument();
+    });
+    expect(screen.getByText("No uveitis, psoriasis or IBD reported")).toBeInTheDocument();
+    expect(screen.getAllByText("Record").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("You told us").length).toBeGreaterThan(0);
+    expect(screen.getByText("2023-11-02T00:00:00Z")).toBeInTheDocument();
+    expect(screen.getByText("2026-11-28T00:00:00Z")).toBeInTheDocument();
+  });
+
+  it("[AC-022] shows an error state when the evidence for axSpA cannot be loaded", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "Not found" }, 404));
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("We could not load the evidence for axSpA for this case."),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-023] drills an evidence item down to its source timeline entry via the drill-down endpoint", async () => {
+    vi.mocked(api.GET).mockImplementation((url) => {
+      if (url === "/personas/{id}/case-summary") {
+        return Promise.resolve(
+          apiOk({
+            riskTier: "High",
+            evidenceFor: [
+              {
+                id: "ev-1",
+                description: "HLA-B27 positive",
+                date: "2023-11-02T00:00:00Z",
+                source: "Record",
+              },
+            ],
+            evidenceAgainst: [],
+            criteria: [],
+            conflictingLabels: [],
+            suggestedWorkup: [],
+          }),
+        );
+      }
+      if (url === "/personas/{id}/evidence/{evidence_id}/source") {
+        return Promise.resolve(
+          apiOk({
+            date: "2023-11-02T00:00:00Z",
+            description: "Lab result, HLA-B27 detected, Mercy Valley Labs.",
+            provenance: "Record",
+          }),
+        );
+      }
+      return Promise.resolve(apiError({ detail: "unexpected" }, 404));
+    });
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("HLA-B27 positive")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("HLA-B27 positive"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Lab result, HLA-B27 detected, Mercy Valley Labs."),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("[AC-023] shows an error when an evidence item's source cannot be loaded, without hiding the item", async () => {
+    vi.mocked(api.GET).mockImplementation((url) => {
+      if (url === "/personas/{id}/case-summary") {
+        return Promise.resolve(
+          apiOk({
+            riskTier: "High",
+            evidenceFor: [
+              {
+                id: "ev-1",
+                description: "HLA-B27 positive",
+                date: "2023-11-02T00:00:00Z",
+                source: "Record",
+              },
+            ],
+            evidenceAgainst: [],
+            criteria: [],
+            conflictingLabels: [],
+            suggestedWorkup: [],
+          }),
+        );
+      }
+      if (url === "/personas/{id}/evidence/{evidence_id}/source") {
+        return Promise.resolve(apiError({ detail: "Evidence item not found." }, 404));
+      }
+      return Promise.resolve(apiError({ detail: "unexpected" }, 404));
+    });
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("HLA-B27 positive")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("HLA-B27 positive"));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("We could not load the source timeline entry for this evidence item."),
+      ).toBeInTheDocument();
+    });
+  });
+});
+
+describe("Case Summary: combined risk tier and counter-evidence", () => {
+  it("[AC-020] shows the single combined risk tier returned by the engine", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Low",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 2, name: /combined risk tier/i }),
+      ).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.getByText("now: low")).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-021] lists the counter-evidence for a look-alike patient and the tier is not High", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Moderate",
+        evidenceFor: [],
+        evidenceAgainst: [
+          {
+            id: "against-1",
+            description: "Triangular iliac-side sclerosis, no erosions, osteitis condensans ilii",
+            date: "2024-11-05T00:00:00Z",
+            source: "Record",
+          },
+          {
+            id: "against-2",
+            description: "HLA-B27 negative",
+            date: "2024-11-20T00:00:00Z",
+            source: "Record",
+          },
+        ],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Triangular iliac-side sclerosis, no erosions, osteitis condensans ilii"),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText("HLA-B27 negative")).toBeInTheDocument();
+    expect(screen.queryByText("now: high")).not.toBeInTheDocument();
+  });
+});
+
+describe("Case Summary: Insufficient history state", () => {
+  it("[AC-025] shows the 'what we need' list for a patient held at Insufficient history", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Insufficient history",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+        whatWeNeed: [
+          "The symptom intake finished, 4 of 11 questions answered so far",
+          "Records before February 2026 from Lakeshore Family Health",
+        ],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("now: insufficient history")).toBeInTheDocument();
+    });
+    expect(screen.getByText("What we need before this case can be scored")).toBeInTheDocument();
+    expect(
+      screen.getByText("The symptom intake finished, 4 of 11 questions answered so far"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Records before February 2026 from Lakeshore Family Health"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("now: low")).not.toBeInTheDocument();
+  });
+
+  it("[AC-025] shows a fallback message when the 'what we need' list is empty", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Insufficient history",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+        whatWeNeed: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("now: insufficient history")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("no 'what we need' items were returned for this case."),
+    ).toBeInTheDocument();
+  });
+});

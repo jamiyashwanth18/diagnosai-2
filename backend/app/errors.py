@@ -41,3 +41,20 @@ INTAKE_QUESTION_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Intake question
 INTAKE_INCOMPLETE = ApiError(
     status.HTTP_400_BAD_REQUEST, "Answer every intake question before submitting."
 )
+
+# GET /personas/{id}/visit-prep: the visit-prep summary requires a completed intake.
+VISIT_PREP_INTAKE_INCOMPLETE = ApiError(
+    status.HTTP_400_BAD_REQUEST,
+    "Complete intake before requesting the visit-prep summary.",
+)
+
+# GET /personas/{id}/case-summary: the persona has not been scored yet, so no tier or
+# evidence lists exist.
+PERSONA_NOT_SCORED = ApiError(
+    status.HTTP_400_BAD_REQUEST,
+    "This persona has not been scored yet. Run POST /personas/{id}/ingest first.",
+)
+
+# GET /personas/{id}/evidence/{evidence_id}/source: the evidence item id does not match
+# any evidence item for this persona.
+EVIDENCE_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Evidence item not found.")

@@ -17,15 +17,19 @@ from app import services
 from app.auth import current_identity
 from app.database import get_db
 from app.errors import (
+    EVIDENCE_NOT_FOUND,
     INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
     MODEL_NOT_TRAINED,
     NOT_SIGNED_IN,
     PERSONA_NOT_FOUND,
+    PERSONA_NOT_SCORED,
+    VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import Persona
 from app.schemas import (
     CaseSummaryResponse,
+    EvidenceSourceResponse,
     IngestResponse,
     IngestSummaryResponse,
     IntakeAnswerRequest,
@@ -35,10 +39,13 @@ from app.schemas import (
     PersonaRead,
     SkippedResourceCount,
     TimelineResponse,
+    VisitPrepResponse,
 )
 from app.services import get_case_summary as run_get_case_summary
+from app.services import get_evidence_source as run_get_evidence_source
 from app.services import get_intake as run_get_intake
 from app.services import get_timeline, ingest_summary
+from app.services import get_visit_prep as run_get_visit_prep
 from app.services import ingest_persona as run_ingest_persona
 from app.services import save_intake_answer as run_save_intake_answer
 from app.services import submit_intake as run_submit_intake
@@ -63,6 +70,21 @@ _INTAKE_ANSWER_ERROR_RESPONSES = {
 _INTAKE_SUBMIT_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
     INTAKE_INCOMPLETE.status_code: {"description": INTAKE_INCOMPLETE.detail},
+}
+
+_VISIT_PREP_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    VISIT_PREP_INTAKE_INCOMPLETE.status_code: {"description": VISIT_PREP_INTAKE_INCOMPLETE.detail},
+}
+
+_CASE_SUMMARY_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    PERSONA_NOT_SCORED.status_code: {"description": PERSONA_NOT_SCORED.detail},
+}
+
+_EVIDENCE_SOURCE_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    EVIDENCE_NOT_FOUND.status_code: {"description": EVIDENCE_NOT_FOUND.detail},
 }
 
 
@@ -164,13 +186,41 @@ def submit_intake(id: str, session: Annotated[Session, Depends(get_db)]) -> Inta
     return result
 
 
-@router.get("/{id}/case-summary", responses=_ERROR_RESPONSES)
+@router.get("/{id}/case-summary", responses=_CASE_SUMMARY_ERROR_RESPONSES)
 def get_case_summary(id: str, session: Annotated[Session, Depends(get_db)]) -> CaseSummaryResponse:
     """The clinician one-page summary of the persona's recognised ASAS/SPARTAN
     criteria, each marked explicitly met or missing and, when met, linked to the
-    timeline entries that satisfied it (AC-016, AC-017).
+    timeline entries that satisfied it (AC-016, AC-017), plus the top evidence for and
+    against axSpA, each named to its source timeline entry with a date (AC-022,
+    AC-023). Raises PERSONA_NOT_SCORED when the persona has not been scored yet.
     """
     persona = _get_persona(session, id)
     result = run_get_case_summary(session, persona)
+    session.commit()
+    return result
+
+
+@router.get("/{id}/evidence/{evidence_id}/source", responses=_EVIDENCE_SOURCE_ERROR_RESPONSES)
+def get_evidence_source(
+    id: str, evidence_id: str, session: Annotated[Session, Depends(get_db)]
+) -> EvidenceSourceResponse:
+    """One-click drill-down from an evidence item on the case summary to its source
+    timeline entry (AC-022, AC-023). Raises EVIDENCE_NOT_FOUND when the id names no
+    evidence item recorded for this persona.
+    """
+    persona = _get_persona(session, id)
+    return run_get_evidence_source(session, persona, evidence_id)
+
+
+@router.get("/{id}/visit-prep", responses=_VISIT_PREP_ERROR_RESPONSES)
+def get_visit_prep(id: str, session: Annotated[Session, Depends(get_db)]) -> VisitPrepResponse:
+    """The patient's visit-prep summary: a plain-language account of their timeline,
+    the patterns worth raising, and suggested questions to ask their clinician
+    (AC-031). Never includes a risk tier, risk score or named likely disease anywhere
+    (AC-032, NFR-006). Raises VISIT_PREP_INTAKE_INCOMPLETE when intake has not been
+    completed yet.
+    """
+    persona = _get_persona(session, id)
+    result = run_get_visit_prep(session, persona)
     session.commit()
     return result

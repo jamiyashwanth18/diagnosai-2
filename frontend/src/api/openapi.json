@@ -533,7 +533,7 @@
           "Personas"
         ],
         "summary": "Get Case Summary",
-        "description": "The clinician one-page summary of the persona's recognised ASAS/SPARTAN\ncriteria, each marked explicitly met or missing and, when met, linked to the\ntimeline entries that satisfied it (AC-016, AC-017).",
+        "description": "The clinician one-page summary of the persona's recognised ASAS/SPARTAN\ncriteria, each marked explicitly met or missing and, when met, linked to the\ntimeline entries that satisfied it (AC-016, AC-017), plus the top evidence for and\nagainst axSpA, each named to its source timeline entry with a date (AC-022,\nAC-023). Raises PERSONA_NOT_SCORED when the persona has not been scored yet.",
         "operationId": "get_case_summary_personas__id__case_summary_get",
         "security": [
           {
@@ -567,6 +567,129 @@
           },
           "404": {
             "description": "Persona not found."
+          },
+          "400": {
+            "description": "This persona has not been scored yet. Run POST /personas/{id}/ingest first."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas/{id}/evidence/{evidence_id}/source": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Evidence Source",
+        "description": "One-click drill-down from an evidence item on the case summary to its source\ntimeline entry (AC-022, AC-023). Raises EVIDENCE_NOT_FOUND when the id names no\nevidence item recorded for this persona.",
+        "operationId": "get_evidence_source_personas__id__evidence__evidence_id__source_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceSourceResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Evidence item not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas/{id}/visit-prep": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Visit Prep",
+        "description": "The patient's visit-prep summary: a plain-language account of their timeline,\nthe patterns worth raising, and suggested questions to ask their clinician\n(AC-031). Never includes a risk tier, risk score or named likely disease anywhere\n(AC-032, NFR-006). Raises VISIT_PREP_INTAKE_INCOMPLETE when intake has not been\ncompleted yet.",
+        "operationId": "get_visit_prep_personas__id__visit_prep_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitPrepResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "400": {
+            "description": "Complete intake before requesting the visit-prep summary."
           },
           "422": {
             "description": "Validation Error",
@@ -656,20 +779,64 @@
     "schemas": {
       "CaseSummaryResponse": {
         "properties": {
+          "riskTier": {
+            "$ref": "#/components/schemas/RiskTier"
+          },
+          "evidenceFor": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array",
+            "title": "Evidencefor",
+            "default": []
+          },
+          "evidenceAgainst": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array",
+            "title": "Evidenceagainst",
+            "default": []
+          },
           "criteria": {
             "items": {
               "$ref": "#/components/schemas/CriterionResult"
             },
             "type": "array",
             "title": "Criteria"
+          },
+          "conflictingLabels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conflictinglabels",
+            "default": []
+          },
+          "suggestedWorkup": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggestedworkup",
+            "default": []
+          },
+          "whatWeNeed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Whatweneed",
+            "default": []
           }
         },
         "type": "object",
         "required": [
+          "riskTier",
           "criteria"
         ],
         "title": "CaseSummaryResponse",
-        "description": "What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN\ncriterion set, each marked explicitly met or missing (AC-016, AC-017)."
+        "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup.\n\nWhen the tier is Insufficient history (AC-024), what_we_need names the concrete\nitems missing before the patient can be scored confidently, such as completing\nthe intake and supplying older records (AC-025). Empty for any other tier."
       },
       "CriterionResult": {
         "properties": {
@@ -728,6 +895,60 @@
           "role"
         ],
         "title": "CurrentUser"
+      },
+      "EvidenceItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "description",
+          "date",
+          "source"
+        ],
+        "title": "EvidenceItem",
+        "description": "One piece of evidence for or against the diagnosis on the case summary\n(AC-021, AC-022): its id (for the drill-down to its source timeline entry via\nGET /personas/{id}/evidence/{evidence_id}/source), its description, the date it\ncame from and the name of the source timeline entry it is tagged with (a record,\na claim or an intake answer). Every flag contributing to the tier is traceable to\none of these (AC-023)."
+      },
+      "EvidenceSourceResponse": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/ProvenanceTag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "description",
+          "provenance"
+        ],
+        "title": "EvidenceSourceResponse",
+        "description": "What GET /personas/{id}/evidence/{evidence_id}/source returns: the source\ntimeline entry an evidence item is linked to (AC-022), so a clinician can drill\ndown from the evidence item to the record, claim or intake answer it came from."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1111,6 +1332,17 @@
         ],
         "title": "RedeemResponse"
       },
+      "RiskTier": {
+        "type": "string",
+        "enum": [
+          "High",
+          "Moderate",
+          "Low",
+          "Insufficient history"
+        ],
+        "title": "RiskTier",
+        "description": "The single combined risk tier shown for a patient (AC-020), merging the rules\nengine result and the model score so the clinician sees one status instead of two\nconflicting numbers. A look-alike presentation whose counter-evidence weighs\nagainst axSpA is never shown as High (AC-021)."
+      },
       "SkippedResourceCount": {
         "properties": {
           "resourceType": {
@@ -1245,6 +1477,36 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VisitPrepResponse": {
+        "properties": {
+          "timelineStory": {
+            "type": "string",
+            "title": "Timelinestory"
+          },
+          "patternsToRaise": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Patternstoraise"
+          },
+          "questionsToAsk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Questionstoask"
+          }
+        },
+        "type": "object",
+        "required": [
+          "timelineStory",
+          "patternsToRaise",
+          "questionsToAsk"
+        ],
+        "title": "VisitPrepResponse",
+        "description": "What GET /personas/{id}/visit-prep returns: a plain-language account of the\npatient's timeline, the patterns worth raising with the clinician, and suggested\nquestions to ask (AC-031). Never includes a risk tier, risk score or named likely\ndisease anywhere (AC-032, NFR-006)."
       }
     },
     "securitySchemes": {

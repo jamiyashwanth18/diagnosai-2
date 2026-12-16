@@ -236,9 +236,72 @@ class CriterionResult(ApiModel):
     linked_entries: list[TimelineEntry] = []
 
 
-class CaseSummaryResponse(ApiModel):
-    """What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN
-    criterion set, each marked explicitly met or missing (AC-016, AC-017).
+class RiskTier(StrEnum):
+    """The single combined risk tier shown for a patient (AC-020), merging the rules
+    engine result and the model score so the clinician sees one status instead of two
+    conflicting numbers. A look-alike presentation whose counter-evidence weighs
+    against axSpA is never shown as High (AC-021).
     """
 
+    HIGH = "High"
+    MODERATE = "Moderate"
+    LOW = "Low"
+    INSUFFICIENT_HISTORY = "Insufficient history"
+
+
+class EvidenceItem(ApiModel):
+    """One piece of evidence for or against the diagnosis on the case summary
+    (AC-021, AC-022): its id (for the drill-down to its source timeline entry via
+    GET /personas/{id}/evidence/{evidence_id}/source), its description, the date it
+    came from and the name of the source timeline entry it is tagged with (a record,
+    a claim or an intake answer). Every flag contributing to the tier is traceable to
+    one of these (AC-023).
+    """
+
+    id: str
+    description: str
+    date: datetime
+    source: str
+
+
+class EvidenceSourceResponse(ApiModel):
+    """What GET /personas/{id}/evidence/{evidence_id}/source returns: the source
+    timeline entry an evidence item is linked to (AC-022), so a clinician can drill
+    down from the evidence item to the record, claim or intake answer it came from.
+    """
+
+    date: datetime
+    description: str
+    provenance: ProvenanceTag
+
+
+class CaseSummaryResponse(ApiModel):
+    """What GET /personas/{id}/case-summary returns: the single combined risk tier
+    (AC-020), the top evidence for and against it (AC-021), the full recognised
+    ASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),
+    any conflicting labels across sources, and the suggested workup.
+
+    When the tier is Insufficient history (AC-024), what_we_need names the concrete
+    items missing before the patient can be scored confidently, such as completing
+    the intake and supplying older records (AC-025). Empty for any other tier.
+    """
+
+    risk_tier: RiskTier
+    evidence_for: list[EvidenceItem] = []
+    evidence_against: list[EvidenceItem] = []
     criteria: list[CriterionResult]
+    conflicting_labels: list[str] = []
+    suggested_workup: list[str] = []
+    what_we_need: list[str] = []
+
+
+class VisitPrepResponse(ApiModel):
+    """What GET /personas/{id}/visit-prep returns: a plain-language account of the
+    patient's timeline, the patterns worth raising with the clinician, and suggested
+    questions to ask (AC-031). Never includes a risk tier, risk score or named likely
+    disease anywhere (AC-032, NFR-006).
+    """
+
+    timeline_story: str
+    patterns_to_raise: list[str]
+    questions_to_ask: list[str]

@@ -233,9 +233,57 @@ export interface paths {
          * Get Case Summary
          * @description The clinician one-page summary of the persona's recognised ASAS/SPARTAN
          *     criteria, each marked explicitly met or missing and, when met, linked to the
-         *     timeline entries that satisfied it (AC-016, AC-017).
+         *     timeline entries that satisfied it (AC-016, AC-017), plus the top evidence for and
+         *     against axSpA, each named to its source timeline entry with a date (AC-022,
+         *     AC-023). Raises PERSONA_NOT_SCORED when the persona has not been scored yet.
          */
         get: operations["get_case_summary_personas__id__case_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/personas/{id}/evidence/{evidence_id}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Evidence Source
+         * @description One-click drill-down from an evidence item on the case summary to its source
+         *     timeline entry (AC-022, AC-023). Raises EVIDENCE_NOT_FOUND when the id names no
+         *     evidence item recorded for this persona.
+         */
+        get: operations["get_evidence_source_personas__id__evidence__evidence_id__source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/personas/{id}/visit-prep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Visit Prep
+         * @description The patient's visit-prep summary: a plain-language account of their timeline,
+         *     the patterns worth raising, and suggested questions to ask their clinician
+         *     (AC-031). Never includes a risk tier, risk score or named likely disease anywhere
+         *     (AC-032, NFR-006). Raises VISIT_PREP_INTAKE_INCOMPLETE when intake has not been
+         *     completed yet.
+         */
+        get: operations["get_visit_prep_personas__id__visit_prep_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -290,12 +338,44 @@ export interface components {
     schemas: {
         /**
          * CaseSummaryResponse
-         * @description What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN
-         *     criterion set, each marked explicitly met or missing (AC-016, AC-017).
+         * @description What GET /personas/{id}/case-summary returns: the single combined risk tier
+         *     (AC-020), the top evidence for and against it (AC-021), the full recognised
+         *     ASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),
+         *     any conflicting labels across sources, and the suggested workup.
+         *
+         *     When the tier is Insufficient history (AC-024), what_we_need names the concrete
+         *     items missing before the patient can be scored confidently, such as completing
+         *     the intake and supplying older records (AC-025). Empty for any other tier.
          */
         CaseSummaryResponse: {
+            riskTier: components["schemas"]["RiskTier"];
+            /**
+             * Evidencefor
+             * @default []
+             */
+            evidenceFor: components["schemas"]["EvidenceItem"][];
+            /**
+             * Evidenceagainst
+             * @default []
+             */
+            evidenceAgainst: components["schemas"]["EvidenceItem"][];
             /** Criteria */
             criteria: components["schemas"]["CriterionResult"][];
+            /**
+             * Conflictinglabels
+             * @default []
+             */
+            conflictingLabels: string[];
+            /**
+             * Suggestedworkup
+             * @default []
+             */
+            suggestedWorkup: string[];
+            /**
+             * Whatweneed
+             * @default []
+             */
+            whatWeNeed: string[];
         };
         /**
          * CriterionResult
@@ -327,6 +407,44 @@ export interface components {
             email: string;
             /** Role */
             role: string;
+        };
+        /**
+         * EvidenceItem
+         * @description One piece of evidence for or against the diagnosis on the case summary
+         *     (AC-021, AC-022): its id (for the drill-down to its source timeline entry via
+         *     GET /personas/{id}/evidence/{evidence_id}/source), its description, the date it
+         *     came from and the name of the source timeline entry it is tagged with (a record,
+         *     a claim or an intake answer). Every flag contributing to the tier is traceable to
+         *     one of these (AC-023).
+         */
+        EvidenceItem: {
+            /** Id */
+            id: string;
+            /** Description */
+            description: string;
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            /** Source */
+            source: string;
+        };
+        /**
+         * EvidenceSourceResponse
+         * @description What GET /personas/{id}/evidence/{evidence_id}/source returns: the source
+         *     timeline entry an evidence item is linked to (AC-022), so a clinician can drill
+         *     down from the evidence item to the record, claim or intake answer it came from.
+         */
+        EvidenceSourceResponse: {
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            /** Description */
+            description: string;
+            provenance: components["schemas"]["ProvenanceTag"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -502,6 +620,15 @@ export interface components {
             expiresAt: string;
         };
         /**
+         * RiskTier
+         * @description The single combined risk tier shown for a patient (AC-020), merging the rules
+         *     engine result and the model score so the clinician sees one status instead of two
+         *     conflicting numbers. A look-alike presentation whose counter-evidence weighs
+         *     against axSpA is never shown as High (AC-021).
+         * @enum {string}
+         */
+        RiskTier: "High" | "Moderate" | "Low" | "Insufficient history";
+        /**
          * SkippedResourceCount
          * @description One unsupported FHIR resource type found in the bundle, and how many entries of it.
          */
@@ -564,6 +691,21 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * VisitPrepResponse
+         * @description What GET /personas/{id}/visit-prep returns: a plain-language account of the
+         *     patient's timeline, the patterns worth raising with the clinician, and suggested
+         *     questions to ask (AC-031). Never includes a risk tier, risk score or named likely
+         *     disease anywhere (AC-032, NFR-006).
+         */
+        VisitPrepResponse: {
+            /** Timelinestory */
+            timelineStory: string;
+            /** Patternstoraise */
+            patternsToRaise: string[];
+            /** Questionstoask */
+            questionsToAsk: string[];
         };
     };
     responses: never;
@@ -1022,6 +1164,111 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CaseSummaryResponse"];
                 };
+            };
+            /** @description This persona has not been scored yet. Run POST /personas/{id}/ingest first. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_evidence_source_personas__id__evidence__evidence_id__source_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                evidence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceSourceResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Evidence item not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_visit_prep_personas__id__visit_prep_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitPrepResponse"];
+                };
+            };
+            /** @description Complete intake before requesting the visit-prep summary. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Sign in first. */
             401: {

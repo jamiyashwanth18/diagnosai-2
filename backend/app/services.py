@@ -20,10 +20,13 @@ from xgboost import XGBClassifier
 
 from app.conditions import axspa
 from app.errors import (
+    EVIDENCE_NOT_FOUND,
     INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
+    PERSONA_NOT_SCORED,
+    VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import (
     CriteriaResult,
@@ -35,11 +38,14 @@ from app.models import (
     Persona,
     RiskResult,
 )
+from app.models import EvidenceItem as EvidenceItemRow
 from app.models import Session as SessionModel
 from app.schemas import (
     CaseSummaryResponse,
     CriterionResult,
     CriterionStatus,
+    EvidenceItem,
+    EvidenceSourceResponse,
     IntakeAnswerResponse,
     IntakeOption,
     IntakeQuestion,
@@ -51,8 +57,10 @@ from app.schemas import (
     ProvenanceTag,
     RedeemRequest,
     RedeemResponse,
+    RiskTier,
     TimelineEntry,
     TrainModelResponse,
+    VisitPrepResponse,
 )
 
 SERVICES = {
@@ -897,12 +905,417 @@ def _record_criteria_results(
     session.flush()
 
 
+# A rules signal needs at least this many met criteria to count as "firing
+# positive" (AC-021: a look-alike patient "whose rules fire positive").
+RULES_POSITIVE_MET_COUNT = 2
+
+# The model score (0..1 probability) at or above which the model's own signal
+# counts as positive, feeding into the combined tier (AC-020).
+MODEL_POSITIVE_SCORE = 0.5
+
+# A persona's reachable history must span at least this many days (twelve months)
+# to be scored confidently; shorter or sparser history is Insufficient history,
+# never Low (AC-024).
+MIN_SUFFICIENT_HISTORY_DAYS = 365
+
+
+def _reachable_history_span_days(session: Session, persona: Persona) -> float | None:
+    """How many days the persona's reachable history spans, from the point before
+    which no records are reachable (AC-008) to its latest dated record or claim
+    entry. None when the persona carries no such reachable-from cutoff at all (its
+    whole history is reachable, so span is never sparse by this measure) or has no
+    dated entries after it.
+    """
+    if persona.records_reachable_from is None:
+        return None
+    rows = session.scalars(select(FhirResource).where(FhirResource.persona_id == persona.id)).all()
+    dates: list[datetime] = []
+    for row in rows:
+        if row.source == INTAKE_SOURCE:
+            continue
+        if row.source == CLAIM_SOURCE:
+            date_value = row.data.get("date")
+            if date_value:
+                dates.append(_parse_date(date_value))
+        else:
+            date_value = _record_date(row.data)
+            if date_value is not None:
+                dates.append(date_value)
+    if not dates:
+        return None
+    start = persona.records_reachable_from
+    end = max(dates)
+    if end < start:
+        end = start
+    return (end - start).total_seconds() / 86400
+
+
+def _what_we_need(
+    persona: Persona, *, intake_complete: bool, history_span_days: float | None
+) -> list[str]:
+    """The concrete items missing before this persona can be scored confidently
+    (AC-025): completing the intake, and/or supplying the older records that
+    would close its reachable-history gap.
+    """
+    items: list[str] = []
+    if not intake_complete:
+        items.append("Complete the symptom intake")
+    if history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS:
+        if persona.records_reachable_from is not None:
+            items.append(
+                f"Supply the records missing from before {persona.records_reachable_from:%B %Y}"
+            )
+        else:
+            items.append("Supply additional older records")
+    return items
+
+
+def _latest_risk_result(session: Session, persona: Persona) -> RiskResult | None:
+    """The persona's most recently produced model score, or None when scoring has
+    never run for it.
+    """
+    return session.scalars(
+        select(RiskResult)
+        .where(RiskResult.persona_id == persona.id)
+        .order_by(RiskResult.created_at.desc())
+    ).first()
+
+
+def _report_source(report: FhirResource) -> str:
+    """The evidence item's source: the radiology report's own FHIR id when it has
+    one (for example DR-SI-01), falling back to its resource type.
+    """
+    return str(report.data.get("id") or report.resource_type)
+
+
+def _new_evidence_row(
+    persona: Persona,
+    *,
+    direction: str,
+    description: str,
+    date: datetime,
+    source: str,
+    provenance: str,
+    evaluated_at: datetime,
+) -> EvidenceItemRow:
+    """One evidence_items row (AC-022, AC-023): `source` names the source timeline
+    entry (a record's or claim's description, or an intake answer's prompt and
+    value) and `provenance` is that entry's own provenance tag, so the drill-down
+    endpoint (GET /personas/{id}/evidence/{evidence_id}/source) can resolve both.
+    """
+    return EvidenceItemRow(
+        id=str(uuid4()),
+        persona_id=persona.id,
+        direction=direction,
+        description=description,
+        date=date,
+        source=source,
+        provenance=provenance,
+        evaluated_at=evaluated_at,
+    )
+
+
+def _criteria_evidence_rows(
+    persona: Persona, criteria: list[CriterionResult], evaluated_at: datetime
+) -> list[EvidenceItemRow]:
+    """One evidence-for row per timeline entry linked to a met criterion (AC-021's
+    "top evidence for"), each traceable to the intake answer it came from (AC-023).
+    """
+    return [
+        _new_evidence_row(
+            persona,
+            direction="for",
+            description=f"{criterion.name}: {entry.description}",
+            date=entry.date,
+            source=entry.description,
+            provenance=entry.provenance.value,
+            evaluated_at=evaluated_at,
+        )
+        for criterion in criteria
+        if criterion.status == CriterionStatus.MET
+        for entry in criterion.linked_entries
+    ]
+
+
+def _imaging_evidence_rows(
+    session: Session, persona: Persona, evaluated_at: datetime
+) -> tuple[list[EvidenceItemRow], list[EvidenceItemRow]]:
+    """The persona's interpreted imaging findings, split into evidence for axSpA
+    (a positive signal such as sacroiliitis or erosions) and evidence against it
+    (a look-alike signal such as iliac-side-only sclerosis with no erosions,
+    AC-021), each traceable to the source radiology report entry (AC-023).
+    """
+    rows = session.execute(
+        select(ImagingFinding, FhirResource)
+        .join(FhirResource, ImagingFinding.fhir_resource_id == FhirResource.id)
+        .where(ImagingFinding.persona_id == persona.id, ImagingFinding.llm_available.is_(True))
+    ).all()
+    evidence_for: list[EvidenceItemRow] = []
+    evidence_against: list[EvidenceItemRow] = []
+    for finding, report in rows:
+        date_value = _record_date(report.data) or datetime.now(UTC)
+        row = _new_evidence_row(
+            persona,
+            direction="against" if axspa.imaging_weighs_against_axspa(finding.findings) else "for",
+            description=axspa.imaging_finding_description(finding.findings),
+            date=date_value,
+            source=_report_source(report),
+            provenance=ProvenanceTag.RECORD.value,
+            evaluated_at=evaluated_at,
+        )
+        if axspa.imaging_weighs_against_axspa(finding.findings):
+            evidence_against.append(row)
+        elif any(finding.findings.values()):
+            evidence_for.append(row)
+    return evidence_for, evidence_against
+
+
+def _record_evidence_items(
+    session: Session,
+    persona: Persona,
+    evidence_for_rows: list[EvidenceItemRow],
+    evidence_against_rows: list[EvidenceItemRow],
+) -> None:
+    """Persist the freshly evaluated evidence items (AC-022, AC-023), replacing
+    whatever this persona's previous case-summary run had recorded, so each row's id
+    still resolves through the drill-down endpoint until the case summary is
+    regenerated.
+    """
+    session.execute(delete(EvidenceItemRow).where(EvidenceItemRow.persona_id == persona.id))
+    for row in [*evidence_for_rows, *evidence_against_rows]:
+        session.add(row)
+    session.flush()
+
+
+def _to_evidence_item(row: EvidenceItemRow) -> EvidenceItem:
+    return EvidenceItem(id=row.id, description=row.description, date=row.date, source=row.source)
+
+
+def _combine_risk_tier(
+    *,
+    met_criteria_count: int,
+    model_score: float | None,
+    counter_evidence_present: bool,
+    intake_complete: bool,
+    history_insufficient: bool = False,
+) -> RiskTier:
+    """Merge the rules engine result and the model score into the single combined
+    risk tier (AC-020). Too little history to produce a confident result -- the
+    patient's symptom intake is not yet complete, or their reachable history is too
+    short or sparse to score confidently (AC-024) -- is Insufficient history, never
+    Low. A look-alike patient whose rules fire positive but whose imaging
+    counter-evidence weighs against axSpA is never shown as High (AC-021): at best
+    Moderate.
+    """
+    if not intake_complete or history_insufficient:
+        return RiskTier.INSUFFICIENT_HISTORY
+    rules_positive = met_criteria_count >= RULES_POSITIVE_MET_COUNT
+    model_positive = model_score is not None and model_score >= MODEL_POSITIVE_SCORE
+    if counter_evidence_present:
+        return RiskTier.MODERATE if (rules_positive or model_positive) else RiskTier.LOW
+    if rules_positive and model_positive:
+        return RiskTier.HIGH
+    if rules_positive or model_positive:
+        return RiskTier.MODERATE
+    return RiskTier.LOW
+
+
 def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     """The clinician one-page summary of the persona's recognised ASAS/SPARTAN
     criteria, each marked explicitly met or missing and, when met, linked to the
-    timeline entries that satisfied it (AC-016, AC-017).
+    timeline entries that satisfied it (AC-016, AC-017), and the single combined
+    risk tier merging the rules result and the model score (AC-020), downgraded
+    and never High for a look-alike patient whose imaging counter-evidence weighs
+    against axSpA, which is listed as evidence against (AC-021), each evidence item
+    traceable to its source timeline entry (AC-022, AC-023). Raises
+    PERSONA_NOT_SCORED when the persona has not been scored yet.
     """
-    return CaseSummaryResponse(criteria=evaluate_criteria(session, persona))
+    answered_keys = {
+        row.question_key
+        for row in session.scalars(
+            select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)
+        ).all()
+    }
+    intake_complete = len(answered_keys) >= len(INTAKE_QUESTIONS)
+
+    risk_result = _latest_risk_result(session, persona)
+    # Too little history (an incomplete intake) is reported as Insufficient history
+    # regardless of scoring; once the intake is complete, the ingest pipeline is
+    # expected to have scored the persona already, so a missing score at that point
+    # is rejected rather than silently treated as Insufficient history.
+    if intake_complete and risk_result is None:
+        raise HTTPException(*PERSONA_NOT_SCORED)
+    model_score = risk_result.model_score if risk_result is not None else None
+
+    criteria = evaluate_criteria(session, persona)
+    met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
+
+    evaluated_at = datetime.now(UTC)
+    criteria_for_rows = _criteria_evidence_rows(persona, criteria, evaluated_at)
+    imaging_for_rows, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
+    evidence_for_rows = criteria_for_rows + imaging_for_rows
+    _record_evidence_items(session, persona, evidence_for_rows, evidence_against_rows)
+    evidence_for = [_to_evidence_item(row) for row in evidence_for_rows]
+    evidence_against = [_to_evidence_item(row) for row in evidence_against_rows]
+
+    history_span_days = _reachable_history_span_days(session, persona)
+    history_insufficient = (
+        history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS
+    )
+
+    tier = _combine_risk_tier(
+        met_criteria_count=met_criteria_count,
+        model_score=model_score,
+        counter_evidence_present=bool(evidence_against),
+        intake_complete=intake_complete,
+        history_insufficient=history_insufficient,
+    )
+
+    what_we_need = (
+        _what_we_need(persona, intake_complete=intake_complete, history_span_days=history_span_days)
+        if tier == RiskTier.INSUFFICIENT_HISTORY
+        else []
+    )
+
+    return CaseSummaryResponse(
+        risk_tier=tier,
+        evidence_for=evidence_for,
+        evidence_against=evidence_against,
+        criteria=criteria,
+        what_we_need=what_we_need,
+    )
+
+
+# Plain-language text for the visit-prep summary (AC-031), one per recognised
+# criterion an intake pattern can satisfy (CRITERIA_NAMES), with no disease name and
+# no risk language anywhere (AC-032, NFR-006): only what the patient told us, in their
+# own terms.
+_PATTERN_DESCRIPTIONS: dict[str, str] = {
+    axspa.INFLAMMATORY_BACK_PAIN_PATTERN: (
+        "Morning stiffness, pain that wakes you at night, and pain that eases with "
+        "movement rather than rest form a pattern worth raising with your clinician."
+    ),
+    axspa.NSAID_RESPONSE: (
+        "Your pain responds well to anti-inflammatory medication, which is worth "
+        "mentioning at your visit."
+    ),
+    axspa.FAMILY_HISTORY: (
+        "The family history you reported is worth mentioning to your clinician."
+    ),
+    axspa.ALTERNATING_BUTTOCK_PAIN: (
+        "Pain that alternates between the left and right side is a pattern worth "
+        "raising with your clinician."
+    ),
+}
+
+# One suggested question per pattern above, again with no disease name and no risk
+# language (AC-032, NFR-006).
+_QUESTION_PROMPTS: dict[str, str] = {
+    axspa.INFLAMMATORY_BACK_PAIN_PATTERN: (
+        "What could explain stiffness and pain that improve with movement rather than rest?"
+    ),
+    axspa.NSAID_RESPONSE: (
+        "Does it change what we should look into that anti-inflammatory medication helps my pain?"
+    ),
+    axspa.FAMILY_HISTORY: "Does my family history change what we should look into?",
+    axspa.ALTERNATING_BUTTOCK_PAIN: "What could cause pain that switches sides like this?",
+}
+
+# Always offered, whatever the patient's answers were, so the summary never leaves
+# with an empty list of questions to ask (AC-031).
+_DEFAULT_QUESTIONS: list[str] = [
+    "What tests or next steps would help explain the patterns in my history?",
+    "Is there anything in my timeline you'd like me to say more about?",
+]
+
+# Shown when no recognised pattern was met, so the list of patterns is never empty.
+_NO_PATTERN_FALLBACK = (
+    "Nothing specific stood out as a pattern from your answers; bring up anything "
+    "that feels significant to you."
+)
+
+
+def _timeline_story(entries: list[TimelineEntry]) -> str:
+    """A short plain-language account of the persona's merged timeline (AC-031): how
+    many entries it holds and the span of dates it covers. Carries no clinical
+    interpretation and no risk information (AC-032, NFR-006).
+    """
+    real_entries = [entry for entry in entries if not entry.is_gap]
+    if not real_entries:
+        return "There is no timeline history recorded yet."
+    first = min(entry.date for entry in real_entries)
+    last = max(entry.date for entry in real_entries)
+    span = (
+        f"from {first.date().isoformat()} to {last.date().isoformat()}"
+        if first.date() != last.date()
+        else f"on {first.date().isoformat()}"
+    )
+    entry_word = "entry" if len(real_entries) == 1 else "entries"
+    return (
+        f"Your timeline holds {len(real_entries)} {entry_word} {span}, drawn from "
+        "your medical records, insurance claims and what you told us."
+    )
+
+
+def get_visit_prep(session: Session, persona: Persona) -> VisitPrepResponse:
+    """The patient's visit-prep summary: a plain-language account of their timeline,
+    the patterns worth raising with their clinician, and suggested questions to ask
+    (AC-031), built from timeline_entries and intake_answers. Never includes a risk
+    tier, risk score or named likely disease anywhere (AC-032, NFR-006), even though
+    this persona may have an internally stored score and tier. Raises
+    VISIT_PREP_INTAKE_INCOMPLETE when intake has not been completed yet.
+    """
+    rows = session.scalars(select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)).all()
+    answered_keys = {row.question_key for row in rows}
+    if any(q.key not in answered_keys for q in INTAKE_QUESTIONS):
+        raise HTTPException(*VISIT_PREP_INTAKE_INCOMPLETE)
+
+    entries = get_timeline(session, persona)
+    criteria = evaluate_criteria(session, persona)
+    met_names = {
+        criterion.name for criterion in criteria if criterion.status == CriterionStatus.MET
+    }
+
+    patterns = [
+        _PATTERN_DESCRIPTIONS[name]
+        for name in CRITERIA_NAMES
+        if name in met_names and name in _PATTERN_DESCRIPTIONS
+    ]
+    if not patterns:
+        patterns = [_NO_PATTERN_FALLBACK]
+
+    questions = [
+        _QUESTION_PROMPTS[name]
+        for name in CRITERIA_NAMES
+        if name in met_names and name in _QUESTION_PROMPTS
+    ]
+    questions.extend(_DEFAULT_QUESTIONS)
+
+    return VisitPrepResponse(
+        timeline_story=_timeline_story(entries),
+        patterns_to_raise=patterns,
+        questions_to_ask=questions,
+    )
+
+
+def get_evidence_source(
+    session: Session, persona: Persona, evidence_id: str
+) -> EvidenceSourceResponse:
+    """The source timeline entry one evidence item on the case summary is traceable
+    to (AC-022, AC-023): its date, description and provenance. Raises
+    EVIDENCE_NOT_FOUND when the id names no evidence item recorded for this persona
+    (whether it never existed or the case summary has since been regenerated).
+    """
+    row = session.scalars(
+        select(EvidenceItemRow).where(
+            EvidenceItemRow.id == evidence_id, EvidenceItemRow.persona_id == persona.id
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(*EVIDENCE_NOT_FOUND)
+    return EvidenceSourceResponse(
+        date=row.date, description=row.source, provenance=ProvenanceTag(row.provenance)
+    )
 
 
 def score_persona(session: Session, persona: Persona) -> RiskResult:
