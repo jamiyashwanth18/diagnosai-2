@@ -78,6 +78,35 @@ def imaging_weighs_against_axspa(findings: dict[str, bool]) -> bool:
     return bool(findings.get("iliac_side_only_sclerosis")) and not findings.get("erosions_present")
 
 
+# Record labels that may already sit in a patient's chart and can look like an
+# alternative explanation for their symptoms (AC-041), each paired with a plain-language
+# note on why it does not fully explain the enthesitis, NSAID-response and other
+# inflammatory findings pointing toward axSpA. Matched case-insensitively against a
+# Condition entry's text label.
+CONFLICTING_LABEL_NOTES: dict[str, str] = {
+    "fibromyalgia": (
+        "A fibromyalgia label does not fully explain the enthesitis and marked NSAID "
+        "response also recorded for this patient, which point toward axSpA."
+    ),
+    "anxiety": (
+        "An anxiety label does not fully explain the inflammatory back pain pattern and "
+        "NSAID response also recorded for this patient, which point toward axSpA."
+    ),
+}
+
+
+def conflicting_label_note(label: str) -> str | None:
+    """The plain-language note explaining why `label` may not fully explain the
+    axSpA-pointing findings, or None when the label carries no known conflict
+    (AC-041).
+    """
+    lowered = label.strip().lower()
+    for keyword, note in CONFLICTING_LABEL_NOTES.items():
+        if keyword in lowered:
+            return note
+    return None
+
+
 def imaging_finding_description(findings: dict[str, bool]) -> str:
     """The plain description one interpreted report's findings are shown under."""
     parts = []

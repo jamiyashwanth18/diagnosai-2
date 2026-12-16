@@ -761,6 +761,137 @@
         }
       }
     },
+    "/personas/{id}/workup-outcome": {
+      "post": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Record Workup Outcome",
+        "description": "Record the post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona\n(AC-046): a negative outcome lowers the combined risk tier to reflect it and\ngenerates the plain, non-alarming update now available on the patient side\n(AC-047). Raises PERSONA_NOT_FOUND when the persona does not exist.",
+        "operationId": "record_workup_outcome_personas__id__workup_outcome_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkupOutcomeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkupOutcomeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas/{id}/decision": {
+      "post": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Record Decision",
+        "description": "Record a clinician decision (agree/disagree/need more info) with a reason\nagainst a persona's case (AC-044), retained for later engine tuning with no\nautomated retraining pipeline running on it (AC-045, NFR-013). Raises\nDECISION_CLINICIAN_ONLY when the signed-in caller is not a clinician, and\nPERSONA_NOT_FOUND when the persona does not exist.",
+        "operationId": "record_decision_personas__id__decision_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClinicianDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClinicianDecisionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "403": {
+            "description": "Only a clinician may record a decision."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/model/train": {
       "post": {
         "tags": [
@@ -897,7 +1028,7 @@
           },
           "conflictingLabels": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ConflictingLabel"
             },
             "type": "array",
             "title": "Conflictinglabels",
@@ -905,7 +1036,7 @@
           },
           "suggestedWorkup": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/SuggestedWorkupItem"
             },
             "type": "array",
             "title": "Suggestedworkup",
@@ -918,6 +1049,27 @@
             "type": "array",
             "title": "Whatweneed",
             "default": []
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecisionValue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decisionReason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decisionreason"
           }
         },
         "type": "object",
@@ -926,7 +1078,73 @@
           "criteria"
         ],
         "title": "CaseSummaryResponse",
-        "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup.\n\nWhen the tier is Insufficient history (AC-024), what_we_need names the concrete\nitems missing before the patient can be scored confidently, such as completing\nthe intake and supplying older records (AC-025). Empty for any other tier."
+        "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup with the\nreasoning behind each item (AC-042), shown for any scored patient who is not in\nthe Insufficient history state and empty otherwise.\n\nWhen the tier is Insufficient history (AC-024), what_we_need names the concrete\nitems missing before the patient can be scored confidently, such as completing\nthe intake and supplying older records (AC-025). Empty for any other tier.\n\ndecision and decision_reason carry the clinician's most recently recorded\ndecision on this case (AC-044), so it remains visible whenever the case summary\nis retrieved again; both are null until a decision has been recorded."
+      },
+      "ClinicianDecisionRequest": {
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/DecisionValue"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decision",
+          "reason"
+        ],
+        "title": "ClinicianDecisionRequest",
+        "description": "POST /personas/{id}/decision: the clinician's decision and the reason behind\nit (AC-044)."
+      },
+      "ClinicianDecisionResponse": {
+        "properties": {
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/DecisionValue"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Recordedat"
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved",
+          "decision",
+          "reason",
+          "recordedAt"
+        ],
+        "title": "ClinicianDecisionResponse",
+        "description": "What POST /personas/{id}/decision returns once the decision and its reason are\nsaved against the persona's case (AC-044), retained for later engine tuning with\nno automated retraining pipeline running on it (AC-045, NFR-013)."
+      },
+      "ConflictingLabel": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "note": {
+            "type": "string",
+            "title": "Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "note"
+        ],
+        "title": "ConflictingLabel",
+        "description": "One label already in the patient's record that conflicts with the axSpA\nsignal (AC-041), for example a fibromyalgia label alongside enthesitis and\nNSAID response, paired with a plain-language note on why it may not fully\nexplain the findings pointing toward axSpA."
       },
       "CriterionResult": {
         "properties": {
@@ -985,6 +1203,16 @@
           "role"
         ],
         "title": "CurrentUser"
+      },
+      "DecisionValue": {
+        "type": "string",
+        "enum": [
+          "agree",
+          "disagree",
+          "need_more_info"
+        ],
+        "title": "DecisionValue",
+        "description": "A clinician's decision on a persona's case (AC-044): agree, disagree or need\nmore info before deciding."
       },
       "EvidenceItem": {
         "properties": {
@@ -1471,6 +1699,25 @@
         "title": "SkippedResourceCount",
         "description": "One unsupported FHIR resource type found in the bundle, and how many entries of it."
       },
+      "SuggestedWorkupItem": {
+        "properties": {
+          "item": {
+            "type": "string",
+            "title": "Item"
+          },
+          "reasoning": {
+            "type": "string",
+            "title": "Reasoning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item",
+          "reasoning"
+        ],
+        "title": "SuggestedWorkupItem",
+        "description": "One suggested workup item on the case summary (AC-042): a short name (for\nexample CRP, ESR, HLA-B27, SI-joint MRI or rheumatology referral) and the\nreasoning behind suggesting it. Advisory only: it carries no order status,\nappointment or scheduling data and no billing or payment data, and performs no\nordering, scheduling or billing action (AC-043)."
+      },
       "TimelineEntry": {
         "properties": {
           "date": {
@@ -1665,6 +1912,66 @@
         ],
         "title": "WorklistRow",
         "description": "One patient's row on the clinician worklist (AC-036): its combined risk tier, a\none-line reason for that tier, and how many months of history are reachable for\nthem. A row whose patient is in the Insufficient history state always carries that\ntier and never Low (AC-037)."
+      },
+      "WorkupOutcomeRequest": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/WorkupOutcomeValue"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "title": "WorkupOutcomeRequest",
+        "description": "POST /personas/{id}/workup-outcome: the post-workup outcome and the clinical\ndetail behind it (AC-046), for example which of HLA-B27, CRP and MRI came back\nnegative."
+      },
+      "WorkupOutcomeResponse": {
+        "properties": {
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WorkupOutcomeValue"
+          },
+          "riskTier": {
+            "$ref": "#/components/schemas/RiskTier"
+          },
+          "patientUpdate": {
+            "type": "string",
+            "title": "Patientupdate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved",
+          "outcome",
+          "riskTier",
+          "patientUpdate"
+        ],
+        "title": "WorkupOutcomeResponse",
+        "description": "What POST /personas/{id}/workup-outcome returns once the outcome is saved\n(AC-046): the outcome recorded, the persona's risk tier after it is applied (a\nnegative outcome lowers the tier), and the plain, non-alarming update now\navailable on the patient side reflecting that outcome (AC-047)."
+      },
+      "WorkupOutcomeValue": {
+        "type": "string",
+        "enum": [
+          "negative",
+          "positive"
+        ],
+        "title": "WorkupOutcomeValue",
+        "description": "The post-workup outcome a clinician records for a flagged patient (AC-046):\nthe confirmatory workup (HLA-B27, CRP, MRI) came back negative or positive for\naxSpA."
       }
     },
     "securitySchemes": {

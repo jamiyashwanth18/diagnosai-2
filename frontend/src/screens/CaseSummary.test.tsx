@@ -42,6 +42,7 @@ async function openCriteriaTab() {
 
 beforeEach(() => {
   vi.mocked(api.GET).mockReset();
+  vi.mocked(api.POST).mockReset();
 });
 
 describe("Case Summary: ASAS/SPARTAN criteria", () => {
@@ -224,6 +225,57 @@ describe("Case Summary: evidence for and against, each traceable to a source", (
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  it("[AC-040] opens the source timeline entry for a selected evidence item, showing its date, description and provenance tag", async () => {
+    vi.mocked(api.GET).mockImplementation((url) => {
+      if (url === "/personas/{id}/case-summary") {
+        return Promise.resolve(
+          apiOk({
+            riskTier: "High",
+            evidenceFor: [
+              {
+                id: "ev-9",
+                description: "Nine back-pain visits across four years",
+                date: "2022-02-09T00:00:00Z",
+                source: "Insurance claim",
+              },
+            ],
+            evidenceAgainst: [],
+            criteria: [],
+            conflictingLabels: [],
+            suggestedWorkup: [],
+          }),
+        );
+      }
+      if (url === "/personas/{id}/evidence/{evidence_id}/source") {
+        return Promise.resolve(
+          apiOk({
+            date: "2022-02-09T00:00:00Z",
+            description: "Claim M54.50 low back pain, office visit, Riverbend Family Medicine.",
+            provenance: "Insurance claim",
+          }),
+        );
+      }
+      return Promise.resolve(apiError({ detail: "unexpected" }, 404));
+    });
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("Nine back-pain visits across four years")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("Nine back-pain visits across four years"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+    const dialog = screen.getByRole("dialog");
+    expect(
+      screen.getByText("Claim M54.50 low back pain, office visit, Riverbend Family Medicine."),
+    ).toBeInTheDocument();
+    expect(dialog.textContent).toContain("2022-02-09T00:00:00Z");
+    expect(dialog.textContent).toContain("Insurance claim");
+  });
+
   it("[AC-023] shows an error when an evidence item's source cannot be loaded, without hiding the item", async () => {
     vi.mocked(api.GET).mockImplementation((url) => {
       if (url === "/personas/{id}/case-summary") {
@@ -381,6 +433,391 @@ describe("Case Summary: Insufficient history state", () => {
     expect(
       screen.getByText("no 'what we need' items were returned for this case."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Case Summary: conflicting labels", () => {
+  it("[AC-041] surfaces a conflicting record label with a plain note on why it may not fully explain the findings", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Moderate",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [
+          {
+            label: "Fibromyalgia",
+            note: "Fibromyalgia does not explain the alternating buttock pain, the night waking that settles on standing, or the full response to naproxen.",
+          },
+        ],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("Fibromyalgia")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(
+        "Fibromyalgia does not explain the alternating buttock pain, the night waking that settles on standing, or the full response to naproxen.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-041] shows no conflicting-label section when none are returned", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Low",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("now: low")).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText("Labels already in the record that may not fit"),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("Case Summary: suggested workup with reasoning", () => {
+  async function openWorkupTab() {
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Suggested workup" })).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Suggested workup" }));
+  }
+
+  it("[AC-042] shows the suggested workup with the reasoning behind each item", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [
+          {
+            item: "HLA-B27",
+            reasoning: "Never drawn. A positive result moves this case to a firm referral.",
+          },
+          {
+            item: "MRI sacroiliac joints with STIR",
+            reasoning: "A fresh protocolled study answers the sacroiliitis question directly.",
+          },
+        ],
+      }),
+    );
+
+    renderScreen();
+    await openWorkupTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("HLA-B27")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("Never drawn. A positive result moves this case to a firm referral."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("MRI sacroiliac joints with STIR")).toBeInTheDocument();
+    expect(
+      screen.getByText("A fresh protocolled study answers the sacroiliitis question directly."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-043] shows the workup as advisory only, with no ordering, scheduling or billing action", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [
+          {
+            item: "CRP and ESR",
+            reasoning: "A current pair separates inflammatory from central pain.",
+          },
+        ],
+      }),
+    );
+
+    renderScreen();
+    await openWorkupTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("CRP and ESR")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("advisory only. nothing here orders, schedules or bills."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /order|schedule|bill/i })).not.toBeInTheDocument();
+  });
+
+  it("[AC-042] shows an empty state when no workup is returned", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Insufficient history",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+    await openWorkupTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("No workup is suggested yet")).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-042] shows an error state when the suggested workup cannot be loaded", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "Not found" }, 404));
+
+    renderScreen();
+    await openWorkupTab();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("We could not load the suggested workup for this case."),
+      ).toBeInTheDocument();
+    });
+  });
+});
+
+describe("Case Summary: clinician decision capture", () => {
+  it("[AC-044] records a decision and reason, and shows them saved on the case", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        saved: true,
+        decision: "disagree",
+        reason: "The imaging read does not support this tier.",
+        recordedAt: "2026-12-16T12:00:00Z",
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Decision/ })).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Decision/ }));
+
+    await userEvent.selectOptions(screen.getByLabelText(/Your decision/), "Disagree");
+    await userEvent.type(
+      screen.getByLabelText(/Reason/),
+      "The imaging read does not support this tier.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save decision" }));
+
+    await waitFor(() => {
+      expect(vi.mocked(api.POST)).toHaveBeenCalledWith("/personas/{id}/decision", {
+        params: { path: { id: "synth-hero-02" } },
+        body: { decision: "disagree", reason: "The imaging read does not support this tier." },
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("The imaging read does not support this tier.", { selector: "p" }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Disagree").length).toBeGreaterThan(0);
+  });
+
+  it("[AC-044] shows a previously recorded decision loaded from the case summary", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+        decision: "agree",
+        decisionReason: "Matches the evidence on file.",
+      }),
+    );
+
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Matches the evidence on file.", { selector: "p" }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Agree").length).toBeGreaterThan(0);
+  });
+
+  it("[AC-044] shows an error when the decision cannot be saved", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError({ detail: "Only a clinician may record a decision." }, 403),
+    );
+
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+
+    await userEvent.selectOptions(screen.getByLabelText(/Your decision/), "Agree");
+    await userEvent.type(screen.getByLabelText(/Reason/), "Consistent with the ASAS criteria met.");
+    await userEvent.click(screen.getByRole("button", { name: "Save decision" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("We could not save your decision on this case.")).toBeInTheDocument();
+    });
+  });
+});
+
+describe("Case Summary: post-workup outcome", () => {
+  it("[AC-046] records a negative outcome and lowers the risk tier to reflect it", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        saved: true,
+        outcome: "negative",
+        riskTier: "Low",
+        patientUpdate:
+          "Your recent tests came back reassuring, and your care team has updated your record.",
+      }),
+    );
+
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText("now: high")).toBeInTheDocument();
+    });
+
+    await userEvent.selectOptions(
+      screen.getByLabelText(/Workup outcome/),
+      "Negative, axSpA ruled out",
+    );
+    await userEvent.type(
+      screen.getByLabelText(/What was done/),
+      "HLA-B27, CRP and MRI all negative.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save outcome" }));
+
+    await waitFor(() => {
+      expect(vi.mocked(api.POST)).toHaveBeenCalledWith("/personas/{id}/workup-outcome", {
+        params: { path: { id: "synth-hero-02" } },
+        body: { outcome: "negative", details: "HLA-B27, CRP and MRI all negative." },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("now: low")).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-047] shows the plain, non-alarming patient-side update once the outcome is saved", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        saved: true,
+        outcome: "negative",
+        riskTier: "Low",
+        patientUpdate:
+          "Your recent tests came back reassuring, and your care team has updated your record.",
+      }),
+    );
+
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+    await userEvent.selectOptions(
+      screen.getByLabelText(/Workup outcome/),
+      "Negative, axSpA ruled out",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save outcome" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("what the patient will read")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(
+        "Your recent tests came back reassuring, and your care team has updated your record.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-046] shows an error when the post-workup outcome cannot be saved", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(apiError({ detail: "Persona not found." }, 404));
+
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+    await userEvent.selectOptions(
+      screen.getByLabelText(/Workup outcome/),
+      "Positive, axSpA confirmed",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save outcome" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("We could not save the post-workup outcome for this case."),
+      ).toBeInTheDocument();
+    });
   });
 });
 

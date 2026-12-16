@@ -194,6 +194,58 @@ class EvidenceItem(Base):
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class SuggestedWorkupItem(Base):
+    """One suggested workup item shown on a persona's case summary (AC-042): a short
+    name (CRP, ESR, HLA-B27, SI-joint MRI, rheumatology referral) and the reasoning
+    behind suggesting it. Advisory only (AC-043): carries no order, scheduling or
+    billing data. Re-evaluated and replaced each time the case summary is generated
+    for a scored persona outside the Insufficient history state; cleared when the
+    persona is Insufficient history, so none linger from an earlier scoring.
+    """
+
+    __tablename__ = "suggested_workup_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    item: Mapped[str] = mapped_column(String(100), nullable=False)
+    reasoning: Mapped[str] = mapped_column(String(500), nullable=False)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ClinicianDecision(Base):
+    """One clinician's decision (agree/disagree/need more info) with the reason behind
+    it, recorded against a persona's case (AC-044). Retained for later engine tuning;
+    no automated retraining pipeline reads or acts on it in the PoC (AC-045, NFR-013).
+    The case summary shows the persona's most recently recorded row.
+    """
+
+    __tablename__ = "clinician_decisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    decision: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str] = mapped_column(String(2000), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class WorkupOutcome(Base):
+    """One recorded post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona
+    (AC-046): whether the confirmatory workup came back negative or positive, and
+    the clinical detail behind it. A negative outcome lowers the persona's combined
+    risk tier and a plain, non-alarming update becomes available on the patient
+    side reflecting it (AC-047). The persona's most recently recorded row is the one
+    applied.
+    """
+
+    __tablename__ = "workup_outcomes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    details: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskResult(Base):
     """The model's score for one persona's ingested data (AC-019), produced by the
     most recently trained model artifact and feeding into the combined risk tier.

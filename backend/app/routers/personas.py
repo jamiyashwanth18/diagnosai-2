@@ -14,9 +14,10 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from app import services
-from app.auth import current_identity
+from app.auth import current_identity, current_user
 from app.database import get_db
 from app.errors import (
+    DECISION_CLINICIAN_ONLY,
     EVIDENCE_NOT_FOUND,
     INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
@@ -27,9 +28,11 @@ from app.errors import (
     SHARE_NOT_READY,
     VISIT_PREP_INTAKE_INCOMPLETE,
 )
-from app.models import Persona
+from app.models import Persona, User
 from app.schemas import (
     CaseSummaryResponse,
+    ClinicianDecisionRequest,
+    ClinicianDecisionResponse,
     EvidenceSourceResponse,
     IngestResponse,
     IngestSummaryResponse,
@@ -42,6 +45,8 @@ from app.schemas import (
     SkippedResourceCount,
     TimelineResponse,
     VisitPrepResponse,
+    WorkupOutcomeRequest,
+    WorkupOutcomeResponse,
 )
 from app.services import get_case_summary as run_get_case_summary
 from app.services import get_evidence_source as run_get_evidence_source
@@ -49,6 +54,8 @@ from app.services import get_intake as run_get_intake
 from app.services import get_timeline, ingest_summary
 from app.services import get_visit_prep as run_get_visit_prep
 from app.services import ingest_persona as run_ingest_persona
+from app.services import record_decision as run_record_decision
+from app.services import record_workup_outcome as run_record_workup_outcome
 from app.services import save_intake_answer as run_save_intake_answer
 from app.services import share_case as run_share_case
 from app.services import submit_intake as run_submit_intake
@@ -95,12 +102,27 @@ _SHARE_ERROR_RESPONSES = {
     SHARE_NOT_READY.status_code: {"description": SHARE_NOT_READY.detail},
 }
 
+_DECISION_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    DECISION_CLINICIAN_ONLY.status_code: {"description": DECISION_CLINICIAN_ONLY.detail},
+}
+
 
 def _get_persona(session: Session, id: str) -> Persona:
     persona = session.get(Persona, id)
     if persona is None:
         raise HTTPException(*PERSONA_NOT_FOUND)
     return persona
+
+
+def _require_clinician(user: Annotated[User, Depends(current_user)]) -> User:
+    """Gate for POST /{id}/decision (AC-044): a signed-in account (an admin/user
+    login) is treated as acting in a clinician capacity; only a persona-pick
+    session redeemed with role patient is refused.
+    """
+    if user.role == "patient":
+        raise HTTPException(*DECISION_CLINICIAN_ONLY)
+    return user
 
 
 @router.get("")
@@ -244,5 +266,41 @@ def share_persona(id: str, session: Annotated[Session, Depends(get_db)]) -> Shar
     """
     persona = _get_persona(session, id)
     result = run_share_case(session, persona)
+    session.commit()
+    return result
+
+
+@router.post("/{id}/workup-outcome", responses=_ERROR_RESPONSES)
+def record_workup_outcome(
+    id: str,
+    body: WorkupOutcomeRequest,
+    session: Annotated[Session, Depends(get_db)],
+) -> WorkupOutcomeResponse:
+    """Record the post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona
+    (AC-046): a negative outcome lowers the combined risk tier to reflect it and
+    generates the plain, non-alarming update now available on the patient side
+    (AC-047). Raises PERSONA_NOT_FOUND when the persona does not exist.
+    """
+    persona = _get_persona(session, id)
+    result = run_record_workup_outcome(session, persona, body.outcome, body.details)
+    session.commit()
+    return result
+
+
+@router.post("/{id}/decision", responses=_DECISION_ERROR_RESPONSES)
+def record_decision(
+    id: str,
+    body: ClinicianDecisionRequest,
+    user: Annotated[User, Depends(_require_clinician)],
+    session: Annotated[Session, Depends(get_db)],
+) -> ClinicianDecisionResponse:
+    """Record a clinician decision (agree/disagree/need more info) with a reason
+    against a persona's case (AC-044), retained for later engine tuning with no
+    automated retraining pipeline running on it (AC-045, NFR-013). Raises
+    DECISION_CLINICIAN_ONLY when the signed-in caller is not a clinician, and
+    PERSONA_NOT_FOUND when the persona does not exist.
+    """
+    persona = _get_persona(session, id)
+    result = run_record_decision(session, persona, body.decision, body.reason)
     session.commit()
     return result

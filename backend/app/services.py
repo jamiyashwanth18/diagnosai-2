@@ -32,6 +32,7 @@ from app.errors import (
     VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import (
+    ClinicianDecision,
     CriteriaResult,
     FhirResource,
     ImagingFinding,
@@ -40,13 +41,18 @@ from app.models import (
     ModelArtifact,
     Persona,
     RiskResult,
+    WorkupOutcome,
 )
 from app.models import EvidenceItem as EvidenceItemRow
 from app.models import Session as SessionModel
+from app.models import SuggestedWorkupItem as SuggestedWorkupItemRow
 from app.schemas import (
     CaseSummaryResponse,
+    ClinicianDecisionResponse,
+    ConflictingLabel,
     CriterionResult,
     CriterionStatus,
+    DecisionValue,
     EvidenceItem,
     EvidenceSourceResponse,
     IntakeAnswerResponse,
@@ -62,11 +68,14 @@ from app.schemas import (
     RedeemResponse,
     RiskTier,
     ShareResponse,
+    SuggestedWorkupItem,
     TimelineEntry,
     TrainModelResponse,
     VisitPrepResponse,
     WorklistResponse,
     WorklistRow,
+    WorkupOutcomeResponse,
+    WorkupOutcomeValue,
 )
 
 SERVICES = {
@@ -1105,6 +1114,117 @@ def _to_evidence_item(row: EvidenceItemRow) -> EvidenceItem:
     return EvidenceItem(id=row.id, description=row.description, date=row.date, source=row.source)
 
 
+def _conflicting_labels(session: Session, persona: Persona) -> list[ConflictingLabel]:
+    """Record labels already in the persona's chart that conflict with the axSpA
+    signal (AC-041, for example a fibromyalgia label alongside enthesitis and NSAID
+    response), each paired with a plain-language note on why it may not fully
+    explain the findings pointing toward axSpA. Empty when the persona's Condition
+    entries carry no such label.
+    """
+    rows = session.scalars(
+        select(FhirResource).where(
+            FhirResource.persona_id == persona.id,
+            FhirResource.resource_type == "Condition",
+        )
+    ).all()
+    labels: list[ConflictingLabel] = []
+    seen: set[str] = set()
+    for row in rows:
+        text = ((row.data.get("code") or {}).get("text") or "").strip()
+        if not text or text in seen:
+            continue
+        note = axspa.conflicting_label_note(text)
+        if note is not None:
+            labels.append(ConflictingLabel(label=text, note=note))
+            seen.add(text)
+    return labels
+
+
+# The suggested workup catalog (AC-042): each item's name, the recognised criterion
+# whose missing status triggers suggesting it (None means it is always suggested for
+# a scored patient outside Insufficient history), and the reasoning text shown with
+# it. Purely descriptive: no order, scheduling or billing data is ever attached
+# (AC-043).
+_WORKUP_CATALOG: list[tuple[str, str | None, str]] = [
+    (
+        "CRP",
+        LABORATORY_EVIDENCE,
+        "Laboratory evidence is missing for this patient; a CRP (C-reactive protein) "
+        "test can help confirm or rule out the inflammatory activity associated with axSpA.",
+    ),
+    (
+        "ESR",
+        LABORATORY_EVIDENCE,
+        "Laboratory evidence is missing for this patient; an ESR (erythrocyte "
+        "sedimentation rate) test can help confirm or rule out ongoing inflammation.",
+    ),
+    (
+        "HLA-B27",
+        LABORATORY_EVIDENCE,
+        "Laboratory evidence is missing for this patient; HLA-B27 testing can help "
+        "confirm or rule out a genetic marker strongly associated with axSpA.",
+    ),
+    (
+        "SI-joint MRI",
+        IMAGING_EVIDENCE,
+        "Imaging evidence is missing or inconclusive for this patient; an SI-joint "
+        "MRI can help confirm or rule out sacroiliitis consistent with axSpA.",
+    ),
+]
+
+# Always suggested for a scored patient outside Insufficient history (AC-042), so a
+# specialist can weigh the full picture, whatever the rules and model signals show.
+_RHEUMATOLOGY_REFERRAL_REASONING = (
+    "A rheumatology referral is suggested so a specialist can weigh the full clinical "
+    "picture and help confirm or rule out axSpA."
+)
+
+
+def suggested_workup(criteria: list[CriterionResult]) -> list[SuggestedWorkupItem]:
+    """The suggested workup list with reasoning for each item (AC-042): CRP, ESR and
+    HLA-B27 when laboratory evidence is missing, an SI-joint MRI when imaging
+    evidence is missing, and a rheumatology referral always, for a scored patient.
+    Every item is advisory only -- a short name and reasoning text, with no order,
+    appointment, scheduling or billing data attached (AC-043).
+    """
+    missing_names = {c.name for c in criteria if c.status == CriterionStatus.MISSING}
+    items = [
+        SuggestedWorkupItem(item=name, reasoning=reasoning)
+        for name, trigger_criterion, reasoning in _WORKUP_CATALOG
+        if trigger_criterion is None or trigger_criterion in missing_names
+    ]
+    items.append(
+        SuggestedWorkupItem(
+            item="Rheumatology referral", reasoning=_RHEUMATOLOGY_REFERRAL_REASONING
+        )
+    )
+    return items
+
+
+def _record_suggested_workup(
+    session: Session, persona: Persona, items: list[SuggestedWorkupItem]
+) -> None:
+    """Persist the freshly computed suggested workup (AC-042), replacing whatever
+    this persona's previous case-summary run had recorded. Cleared entirely when the
+    persona is Insufficient history, so no workup lingers from an earlier scoring.
+    """
+    session.execute(
+        delete(SuggestedWorkupItemRow).where(SuggestedWorkupItemRow.persona_id == persona.id)
+    )
+    now = datetime.now(UTC)
+    for workup_item in items:
+        session.add(
+            SuggestedWorkupItemRow(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                item=workup_item.item,
+                reasoning=workup_item.reasoning,
+                evaluated_at=now,
+            )
+        )
+    session.flush()
+
+
 def _combine_risk_tier(
     *,
     met_criteria_count: int,
@@ -1132,6 +1252,145 @@ def _combine_risk_tier(
     if rules_positive or model_positive:
         return RiskTier.MODERATE
     return RiskTier.LOW
+
+
+# Lowering the tier one step on a confirmed-negative post-workup outcome (AC-046):
+# the flag proved unfounded, so the tier is corrected down rather than reset to Low
+# outright, which would overstate what the negative workup actually rules out.
+# Insufficient history is not a risk level, so a negative outcome leaves it as is.
+_TIER_DOWNGRADE: dict[RiskTier, RiskTier] = {
+    RiskTier.HIGH: RiskTier.MODERATE,
+    RiskTier.MODERATE: RiskTier.LOW,
+    RiskTier.LOW: RiskTier.LOW,
+    RiskTier.INSUFFICIENT_HISTORY: RiskTier.INSUFFICIENT_HISTORY,
+}
+
+# A plain, non-alarming update for the patient side reflecting a recorded outcome
+# (AC-047): no clinical jargon, no risk language, and no claim of a diagnosis either
+# way.
+_WORKUP_OUTCOME_PATIENT_UPDATE: dict[WorkupOutcomeValue, str] = {
+    WorkupOutcomeValue.NEGATIVE: (
+        "Good news: your recent follow-up workup came back negative, and your care "
+        "team has updated your case to reflect that."
+    ),
+    WorkupOutcomeValue.POSITIVE: (
+        "Your recent follow-up workup has been reviewed, and your care team will "
+        "discuss the results and next steps with you at your visit."
+    ),
+}
+
+
+def _latest_workup_outcome(session: Session, persona: Persona) -> WorkupOutcome | None:
+    """The persona's most recently recorded post-workup outcome, if any (AC-046)."""
+    return session.scalars(
+        select(WorkupOutcome)
+        .where(WorkupOutcome.persona_id == persona.id)
+        .order_by(WorkupOutcome.recorded_at.desc())
+    ).first()
+
+
+def _apply_workup_outcome_downgrade(tier: RiskTier, outcome: WorkupOutcome | None) -> RiskTier:
+    """A recorded negative post-workup outcome lowers the tier one step to correct a
+    flag that proved unfounded (AC-046); a positive outcome, or no outcome recorded
+    yet, leaves the tier exactly as computed.
+    """
+    if outcome is not None and outcome.outcome == WorkupOutcomeValue.NEGATIVE.value:
+        return _TIER_DOWNGRADE[tier]
+    return tier
+
+
+def _current_risk_tier(session: Session, persona: Persona, *, intake_complete: bool) -> RiskTier:
+    """The persona's combined risk tier (AC-020), the same computation the case
+    summary and worklist use, shared with workup-outcome recording so a freshly
+    recorded outcome is downgraded from the tier that was actually in effect.
+    """
+    risk_result = _latest_risk_result(session, persona)
+    model_score = risk_result.model_score if risk_result is not None else None
+    criteria = evaluate_criteria(session, persona)
+    met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
+    evaluated_at = datetime.now(UTC)
+    _, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
+    history_span_days = _reachable_history_span_days(session, persona)
+    history_insufficient = (
+        history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS
+    )
+    return _combine_risk_tier(
+        met_criteria_count=met_criteria_count,
+        model_score=model_score,
+        counter_evidence_present=bool(evidence_against_rows),
+        intake_complete=intake_complete,
+        history_insufficient=history_insufficient,
+    )
+
+
+def record_workup_outcome(
+    session: Session,
+    persona: Persona,
+    outcome: WorkupOutcomeValue,
+    details: str | None,
+) -> WorkupOutcomeResponse:
+    """Save the post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona
+    (AC-046): a negative outcome lowers the persona's combined risk tier one step to
+    correct a flag that proved unfounded, and a plain, non-alarming update becomes
+    available on the patient side reflecting it (AC-047).
+    """
+    now = datetime.now(UTC)
+    row = WorkupOutcome(
+        id=str(uuid4()),
+        persona_id=persona.id,
+        outcome=outcome.value,
+        details=details,
+        recorded_at=now,
+    )
+    session.add(row)
+    session.flush()
+
+    answered_keys = {
+        r.question_key
+        for r in session.scalars(
+            select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)
+        ).all()
+    }
+    intake_complete = len(answered_keys) >= len(INTAKE_QUESTIONS)
+    tier = _current_risk_tier(session, persona, intake_complete=intake_complete)
+    tier = _apply_workup_outcome_downgrade(tier, row)
+
+    return WorkupOutcomeResponse(
+        saved=True,
+        outcome=outcome,
+        risk_tier=tier,
+        patient_update=_WORKUP_OUTCOME_PATIENT_UPDATE[outcome],
+    )
+
+
+def record_decision(
+    db: Session, persona: Persona, decision: DecisionValue, reason: str
+) -> ClinicianDecisionResponse:
+    """Save a clinician's decision and reason against this persona's case (AC-044),
+    retained for later engine tuning with no automated retraining pipeline running
+    on it (AC-045, NFR-013).
+    """
+    now = datetime.now(UTC)
+    db.add(
+        ClinicianDecision(
+            id=str(uuid4()),
+            persona_id=persona.id,
+            decision=decision.value,
+            reason=reason,
+            recorded_at=now,
+        )
+    )
+    db.flush()
+    return ClinicianDecisionResponse(saved=True, decision=decision, reason=reason, recorded_at=now)
+
+
+def _latest_decision(db: Session, persona: Persona) -> ClinicianDecision | None:
+    """The persona's most recently recorded clinician decision, if any (AC-044)."""
+    return db.scalars(
+        select(ClinicianDecision)
+        .where(ClinicianDecision.persona_id == persona.id)
+        .order_by(ClinicianDecision.recorded_at.desc())
+    ).first()
 
 
 def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
@@ -1184,6 +1443,9 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         intake_complete=intake_complete,
         history_insufficient=history_insufficient,
     )
+    # A recorded negative post-workup outcome corrects an earlier flag that proved
+    # unfounded, so the tier shown here stays lowered on every later view (AC-046).
+    tier = _apply_workup_outcome_downgrade(tier, _latest_workup_outcome(session, persona))
 
     what_we_need = (
         _what_we_need(persona, intake_complete=intake_complete, history_span_days=history_span_days)
@@ -1191,12 +1453,24 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         else []
     )
 
+    # A suggested workup is shown for a scored patient who is not in the Insufficient
+    # history state (AC-042); none is shown otherwise (AC-025's "what we need" covers
+    # that case instead).
+    workup = suggested_workup(criteria) if tier != RiskTier.INSUFFICIENT_HISTORY else []
+    _record_suggested_workup(session, persona, workup)
+
+    latest_decision = _latest_decision(session, persona)
+
     return CaseSummaryResponse(
         risk_tier=tier,
         evidence_for=evidence_for,
         evidence_against=evidence_against,
         criteria=criteria,
+        conflicting_labels=_conflicting_labels(session, persona),
+        suggested_workup=workup,
         what_we_need=what_we_need,
+        decision=DecisionValue(latest_decision.decision) if latest_decision else None,
+        decision_reason=latest_decision.reason if latest_decision else None,
     )
 
 
@@ -1413,8 +1687,18 @@ def get_visit_prep(session: Session, persona: Persona) -> VisitPrepResponse:
     ]
     questions.extend(_DEFAULT_QUESTIONS)
 
+    story = _timeline_story(entries)
+    latest_outcome = _latest_workup_outcome(session, persona)
+    if latest_outcome is not None:
+        # A recorded outcome's plain, non-alarming update is available on the patient
+        # side the next time they view their case (AC-047), with no tier, score or
+        # disease name attached (AC-032, NFR-006).
+        story = (
+            f"{story} {_WORKUP_OUTCOME_PATIENT_UPDATE[WorkupOutcomeValue(latest_outcome.outcome)]}"
+        )
+
     return VisitPrepResponse(
-        timeline_story=_timeline_story(entries),
+        timeline_story=story,
         patterns_to_raise=patterns,
         questions_to_ask=questions,
     )

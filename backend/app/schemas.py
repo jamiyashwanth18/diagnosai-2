@@ -217,6 +217,37 @@ class IntakeSubmitResponse(ApiModel):
     added_entries: int
 
 
+class DecisionValue(StrEnum):
+    """A clinician's decision on a persona's case (AC-044): agree, disagree or need
+    more info before deciding.
+    """
+
+    AGREE = "agree"
+    DISAGREE = "disagree"
+    NEED_MORE_INFO = "need_more_info"
+
+
+class ClinicianDecisionRequest(ApiModel):
+    """POST /personas/{id}/decision: the clinician's decision and the reason behind
+    it (AC-044).
+    """
+
+    decision: DecisionValue
+    reason: str
+
+
+class ClinicianDecisionResponse(ApiModel):
+    """What POST /personas/{id}/decision returns once the decision and its reason are
+    saved against the persona's case (AC-044), retained for later engine tuning with
+    no automated retraining pipeline running on it (AC-045, NFR-013).
+    """
+
+    saved: bool
+    decision: DecisionValue
+    reason: str
+    recorded_at: datetime
+
+
 class CriterionStatus(StrEnum):
     """Whether a recognised ASAS/SPARTAN criterion is met or missing for a persona
     (AC-017): every recognised criterion carries one of these, never neither.
@@ -264,6 +295,17 @@ class EvidenceItem(ApiModel):
     source: str
 
 
+class ConflictingLabel(ApiModel):
+    """One label already in the patient's record that conflicts with the axSpA
+    signal (AC-041), for example a fibromyalgia label alongside enthesitis and
+    NSAID response, paired with a plain-language note on why it may not fully
+    explain the findings pointing toward axSpA.
+    """
+
+    label: str
+    note: str
+
+
 class EvidenceSourceResponse(ApiModel):
     """What GET /personas/{id}/evidence/{evidence_id}/source returns: the source
     timeline entry an evidence item is linked to (AC-022), so a clinician can drill
@@ -275,24 +317,44 @@ class EvidenceSourceResponse(ApiModel):
     provenance: ProvenanceTag
 
 
+class SuggestedWorkupItem(ApiModel):
+    """One suggested workup item on the case summary (AC-042): a short name (for
+    example CRP, ESR, HLA-B27, SI-joint MRI or rheumatology referral) and the
+    reasoning behind suggesting it. Advisory only: it carries no order status,
+    appointment or scheduling data and no billing or payment data, and performs no
+    ordering, scheduling or billing action (AC-043).
+    """
+
+    item: str
+    reasoning: str
+
+
 class CaseSummaryResponse(ApiModel):
     """What GET /personas/{id}/case-summary returns: the single combined risk tier
     (AC-020), the top evidence for and against it (AC-021), the full recognised
     ASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),
-    any conflicting labels across sources, and the suggested workup.
+    any conflicting labels across sources, and the suggested workup with the
+    reasoning behind each item (AC-042), shown for any scored patient who is not in
+    the Insufficient history state and empty otherwise.
 
     When the tier is Insufficient history (AC-024), what_we_need names the concrete
     items missing before the patient can be scored confidently, such as completing
     the intake and supplying older records (AC-025). Empty for any other tier.
+
+    decision and decision_reason carry the clinician's most recently recorded
+    decision on this case (AC-044), so it remains visible whenever the case summary
+    is retrieved again; both are null until a decision has been recorded.
     """
 
     risk_tier: RiskTier
     evidence_for: list[EvidenceItem] = []
     evidence_against: list[EvidenceItem] = []
     criteria: list[CriterionResult]
-    conflicting_labels: list[str] = []
-    suggested_workup: list[str] = []
+    conflicting_labels: list[ConflictingLabel] = []
+    suggested_workup: list[SuggestedWorkupItem] = []
     what_we_need: list[str] = []
+    decision: DecisionValue | None = None
+    decision_reason: str | None = None
 
 
 class WorklistRow(ApiModel):
@@ -326,6 +388,39 @@ class ShareResponse(ApiModel):
 
     share_url: str
     qr_png_url: str
+
+
+class WorkupOutcomeValue(StrEnum):
+    """The post-workup outcome a clinician records for a flagged patient (AC-046):
+    the confirmatory workup (HLA-B27, CRP, MRI) came back negative or positive for
+    axSpA.
+    """
+
+    NEGATIVE = "negative"
+    POSITIVE = "positive"
+
+
+class WorkupOutcomeRequest(ApiModel):
+    """POST /personas/{id}/workup-outcome: the post-workup outcome and the clinical
+    detail behind it (AC-046), for example which of HLA-B27, CRP and MRI came back
+    negative.
+    """
+
+    outcome: WorkupOutcomeValue
+    details: str | None = None
+
+
+class WorkupOutcomeResponse(ApiModel):
+    """What POST /personas/{id}/workup-outcome returns once the outcome is saved
+    (AC-046): the outcome recorded, the persona's risk tier after it is applied (a
+    negative outcome lowers the tier), and the plain, non-alarming update now
+    available on the patient side reflecting that outcome (AC-047).
+    """
+
+    saved: bool
+    outcome: WorkupOutcomeValue
+    risk_tier: RiskTier
+    patient_update: str
 
 
 class VisitPrepResponse(ApiModel):
