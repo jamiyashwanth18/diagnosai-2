@@ -3,6 +3,15 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 01847b54ca30 — 2026-12-16
+
+**Commit:** `01847b5`
+
+**Delivered:**
+- US-007: Apply the ASAS/SPARTAN rules engine
+- US-012: Read sacroiliitis and erosion detail from radiology report text via a hosted LLM
+- US-013: Keep axSpA condition logic separated as configuration
+
 ## 352ab73ced69 — 2026-12-15
 
 **Commit:** `352ab73`
