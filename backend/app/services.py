@@ -1204,15 +1204,14 @@ def _one_line_reason(
     *,
     tier: RiskTier,
     counter_evidence_present: bool,
-    history_insufficient: bool,
 ) -> str:
     """The single-sentence reason shown for a worklist row's tier (AC-036), mirroring
-    the branches _combine_risk_tier used to reach it so the two never disagree.
+    the branches _combine_risk_tier used to reach it so the two never disagree. The
+    worklist only ever reaches Insufficient history through a too-short or too-sparse
+    reachable history (AC-037), never through an incomplete intake.
     """
     if tier == RiskTier.INSUFFICIENT_HISTORY:
-        if history_insufficient:
-            return "Reachable history too short to score confidently"
-        return "Complete the symptom intake to confirm this patient's risk"
+        return "Reachable history too short to score confidently"
     if tier == RiskTier.HIGH:
         return "Meets ASAS criteria with strong inflammatory pattern"
     if tier == RiskTier.MODERATE:
@@ -1265,14 +1264,10 @@ def get_worklist(session: Session) -> WorklistResponse:
 
     rows: list[WorklistRow] = []
     for persona in personas:
-        answered_keys = {
-            row.question_key
-            for row in session.scalars(
-                select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)
-            ).all()
-        }
-        intake_complete = len(answered_keys) >= len(INTAKE_QUESTIONS)
-
+        # Unlike the case summary's tier (AC-024), the worklist's Insufficient history
+        # (AC-037) is driven only by a too-short or too-sparse reachable history, never
+        # by an incomplete intake: an ingested patient who has not done intake yet still
+        # gets a Low/Moderate/High tier from whatever rules and model signal exist.
         risk_result = _latest_risk_result(session, persona)
         model_score = risk_result.model_score if risk_result is not None else None
 
@@ -1292,13 +1287,12 @@ def get_worklist(session: Session) -> WorklistResponse:
             met_criteria_count=met_criteria_count,
             model_score=model_score,
             counter_evidence_present=counter_evidence_present,
-            intake_complete=intake_complete,
+            intake_complete=True,
             history_insufficient=history_insufficient,
         )
         reason = _one_line_reason(
             tier=tier,
             counter_evidence_present=counter_evidence_present,
-            history_insufficient=history_insufficient,
         )
         rows.append(
             WorklistRow(
