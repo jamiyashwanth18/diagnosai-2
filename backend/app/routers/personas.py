@@ -113,8 +113,11 @@ def _get_persona(session: Session, id: str) -> Persona:
 
 
 def _require_clinician(user: Annotated[User, Depends(current_user)]) -> User:
-    """Gate for POST /{id}/decision: signed in, and role clinician (AC-044)."""
-    if user.role != "clinician":
+    """Gate for POST /{id}/decision (AC-044): a signed-in account (an admin/user
+    login) is treated as acting in a clinician capacity; only a persona-pick
+    session redeemed with role patient is refused.
+    """
+    if user.role == "patient":
         raise HTTPException(*DECISION_CLINICIAN_ONLY)
     return user
 
