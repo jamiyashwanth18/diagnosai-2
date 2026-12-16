@@ -3,6 +3,16 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 0e13685b3a52 — 2026-12-16
+
+**Commit:** `0e13685`
+
+**Delivered:**
+- US-009: Combine rules and model into a single risk tier
+- US-010: List source-linked evidence for and against each flag
+- US-011: Show an Insufficient history state that is never shown as Low
+- US-014: Produce a patient visit-prep summary with patterns and questions, no risk score
+
 ## 01847b54ca30 — 2026-12-16
 
 **Commit:** `01847b5`
