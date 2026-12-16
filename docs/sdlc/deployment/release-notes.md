@@ -3,6 +3,15 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## 371fd8a9c180 — 2026-12-16
+
+**Commit:** `371fd8a`
+
+**Delivered:**
+- US-015: Share the case with a clinician by link or QR code
+- US-017: See a risk-sorted clinician worklist
+- US-018: Read a one-page case summary with evidence for and against and criteria met/missing
+
 ## 0e13685b3a52 — 2026-12-16
 
 **Commit:** `0e13685`
