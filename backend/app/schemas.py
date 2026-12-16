@@ -217,6 +217,37 @@ class IntakeSubmitResponse(ApiModel):
     added_entries: int
 
 
+class DecisionValue(StrEnum):
+    """A clinician's decision on a persona's case (AC-044): agree, disagree or need
+    more info before deciding.
+    """
+
+    AGREE = "agree"
+    DISAGREE = "disagree"
+    NEED_MORE_INFO = "need_more_info"
+
+
+class ClinicianDecisionRequest(ApiModel):
+    """POST /personas/{id}/decision: the clinician's decision and the reason behind
+    it (AC-044).
+    """
+
+    decision: DecisionValue
+    reason: str
+
+
+class ClinicianDecisionResponse(ApiModel):
+    """What POST /personas/{id}/decision returns once the decision and its reason are
+    saved against the persona's case (AC-044), retained for later engine tuning with
+    no automated retraining pipeline running on it (AC-045, NFR-013).
+    """
+
+    saved: bool
+    decision: DecisionValue
+    reason: str
+    recorded_at: datetime
+
+
 class CriterionStatus(StrEnum):
     """Whether a recognised ASAS/SPARTAN criterion is met or missing for a persona
     (AC-017): every recognised criterion carries one of these, never neither.
@@ -309,6 +340,10 @@ class CaseSummaryResponse(ApiModel):
     When the tier is Insufficient history (AC-024), what_we_need names the concrete
     items missing before the patient can be scored confidently, such as completing
     the intake and supplying older records (AC-025). Empty for any other tier.
+
+    decision and decision_reason carry the clinician's most recently recorded
+    decision on this case (AC-044), so it remains visible whenever the case summary
+    is retrieved again; both are null until a decision has been recorded.
     """
 
     risk_tier: RiskTier
@@ -318,6 +353,8 @@ class CaseSummaryResponse(ApiModel):
     conflicting_labels: list[ConflictingLabel] = []
     suggested_workup: list[SuggestedWorkupItem] = []
     what_we_need: list[str] = []
+    decision: DecisionValue | None = None
+    decision_reason: str | None = None
 
 
 class WorklistRow(ApiModel):

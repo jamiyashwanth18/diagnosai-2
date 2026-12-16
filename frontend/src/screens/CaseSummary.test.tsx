@@ -42,6 +42,7 @@ async function openCriteriaTab() {
 
 beforeEach(() => {
   vi.mocked(api.GET).mockReset();
+  vi.mocked(api.POST).mockReset();
 });
 
 describe("Case Summary: ASAS/SPARTAN criteria", () => {
@@ -591,6 +592,109 @@ describe("Case Summary: suggested workup with reasoning", () => {
       expect(
         screen.getByText("We could not load the suggested workup for this case."),
       ).toBeInTheDocument();
+    });
+  });
+});
+
+describe("Case Summary: clinician decision capture", () => {
+  it("[AC-044] records a decision and reason, and shows them saved on the case", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        saved: true,
+        decision: "disagree",
+        reason: "The imaging read does not support this tier.",
+        recordedAt: "2026-12-16T12:00:00Z",
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Decision/ })).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole("button", { name: /Decision/ }));
+
+    await userEvent.selectOptions(screen.getByLabelText(/Your decision/), "Disagree");
+    await userEvent.type(
+      screen.getByLabelText(/Reason/),
+      "The imaging read does not support this tier.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save decision" }));
+
+    await waitFor(() => {
+      expect(vi.mocked(api.POST)).toHaveBeenCalledWith("/personas/{id}/decision", {
+        params: { path: { id: "synth-hero-02" } },
+        body: { decision: "disagree", reason: "The imaging read does not support this tier." },
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("The imaging read does not support this tier.", { selector: "p" }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Disagree").length).toBeGreaterThan(0);
+  });
+
+  it("[AC-044] shows a previously recorded decision loaded from the case summary", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+        decision: "agree",
+        decisionReason: "Matches the evidence on file.",
+      }),
+    );
+
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Matches the evidence on file.", { selector: "p" }),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getAllByText("Agree").length).toBeGreaterThan(0);
+  });
+
+  it("[AC-044] shows an error when the decision cannot be saved", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiError({ detail: "Only a clinician may record a decision." }, 403),
+    );
+
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+
+    await userEvent.selectOptions(screen.getByLabelText(/Your decision/), "Agree");
+    await userEvent.type(screen.getByLabelText(/Reason/), "Consistent with the ASAS criteria met.");
+    await userEvent.click(screen.getByRole("button", { name: "Save decision" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("We could not save your decision on this case.")).toBeInTheDocument();
     });
   });
 });

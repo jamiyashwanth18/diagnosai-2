@@ -338,6 +338,18 @@ const DECISION_FIELDS = [
   },
 ];
 
+const DECISION_VALUE_BY_LABEL = {
+  Agree: "agree",
+  Disagree: "disagree",
+  "Need more info": "need_more_info",
+};
+
+const DECISION_LABEL_BY_VALUE = {
+  agree: "Agree",
+  disagree: "Disagree",
+  need_more_info: "Need more info",
+};
+
 const OUTCOME_FIELDS = [
   {
     key: "outcome",
@@ -386,7 +398,6 @@ export default function Screen() {
   const [tab, setTab] = React.useState("evidence");
   const [loading, setLoading] = React.useState(true);
   const [source, setSource] = React.useState(null);
-  const [decisions, setDecisions] = React.useState({});
   const [outcomes, setOutcomes] = React.useState({});
   const [tierShift, setTierShift] = React.useState({});
   const [criteria, setCriteria] = React.useState([]);
@@ -397,6 +408,8 @@ export default function Screen() {
   const [whatWeNeed, setWhatWeNeed] = React.useState([]);
   const [conflictingLabels, setConflictingLabels] = React.useState([]);
   const [suggestedWorkup, setSuggestedWorkup] = React.useState([]);
+  const [savedDecision, setSavedDecision] = React.useState(null);
+  const [decisionError, setDecisionError] = React.useState(false);
   const closeRef = React.useRef(null);
 
   const p = PERSONAS.find((x) => x.id === personaId);
@@ -436,6 +449,14 @@ export default function Screen() {
       setWhatWeNeed(data.whatWeNeed || []);
       setConflictingLabels(data.conflictingLabels || []);
       setSuggestedWorkup(data.suggestedWorkup || []);
+      setSavedDecision(
+        data.decision
+          ? {
+              decision: DECISION_LABEL_BY_VALUE[data.decision] || data.decision,
+              reason: data.decisionReason,
+            }
+          : null,
+      );
       setCriteriaState("ready");
     })();
     return () => {
@@ -463,11 +484,21 @@ export default function Screen() {
     );
   };
 
-  const saveDecision = (v) => {
-    setDecisions((s) => ({
-      ...s,
-      [personaId]: [{ ...v, when: now(), session: "session s-8f2c" }, ...(s[personaId] || [])],
-    }));
+  const saveDecision = async (v) => {
+    setDecisionError(false);
+    const decisionValue = DECISION_VALUE_BY_LABEL[v.decision] || v.decision;
+    const { data, error } = await api.POST("/personas/{id}/decision", {
+      params: { path: { id: personaId } },
+      body: { decision: decisionValue, reason: v.reason },
+    });
+    if (error || !data) {
+      setDecisionError(true);
+      return;
+    }
+    setSavedDecision({
+      decision: DECISION_LABEL_BY_VALUE[data.decision] || data.decision,
+      reason: data.reason,
+    });
   };
 
   const saveOutcome = (v) => {
@@ -537,7 +568,6 @@ export default function Screen() {
   const evidenceForItems = evidenceListItems(evidenceFor);
   const counterEvidenceItems = evidenceListItems(evidenceAgainst);
 
-  const decList = decisions[personaId] || [];
   const outcome = outcomes[personaId];
 
   const styleTag = `
@@ -812,7 +842,7 @@ export default function Screen() {
                 { key: "workup", label: "Suggested workup" },
                 {
                   key: "decision",
-                  label: "Decision" + (decList.length ? " (" + decList.length + ")" : ""),
+                  label: "Decision" + (savedDecision ? " (1)" : ""),
                 },
               ]}
               active={tab}
@@ -1002,20 +1032,18 @@ export default function Screen() {
                       successMessage="decision saved to this case."
                       onSubmit={saveDecision}
                     />
-                    {decList.length ? (
-                      <ol className="mt-6 space-y-4">
-                        {decList.map((d, i) => (
-                          <li key={i} className="atr-rise p-5" style={panel}>
-                            <p className="flex items-center gap-2 text-base font-semibold">
-                              <Check size={16} aria-hidden="true" /> {d.decision}
-                            </p>
-                            <p className="mt-2 text-base leading-relaxed">{d.reason}</p>
-                            <p className="mt-2 text-sm" style={{ color: brand.neutralColor }}>
-                              you, {d.when}, {d.session}
-                            </p>
-                          </li>
-                        ))}
-                      </ol>
+                    {decisionError ? (
+                      <p role="alert" className="mt-4 text-sm">
+                        We could not save your decision on this case.
+                      </p>
+                    ) : null}
+                    {savedDecision ? (
+                      <div className="atr-rise mt-6 p-5" style={panel}>
+                        <p className="flex items-center gap-2 text-base font-semibold">
+                          <Check size={16} aria-hidden="true" /> {savedDecision.decision}
+                        </p>
+                        <p className="mt-2 text-base leading-relaxed">{savedDecision.reason}</p>
+                      </div>
                     ) : (
                       <p className="mt-6 text-sm" style={{ color: brand.neutralColor }}>
                         no decision recorded on this case yet.

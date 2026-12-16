@@ -68,3 +68,9 @@ SHARE_NOT_READY = ApiError(
     status.HTTP_400_BAD_REQUEST,
     "Complete the visit-prep summary before sharing this case.",
 )
+
+# POST /personas/{id}/decision: a signed-in caller who is not a clinician may not
+# record a clinician decision.
+DECISION_CLINICIAN_ONLY = ApiError(
+    status.HTTP_403_FORBIDDEN, "Only a clinician may record a decision."
+)

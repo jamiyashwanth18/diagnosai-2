@@ -32,6 +32,7 @@ from app.errors import (
     VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import (
+    ClinicianDecision,
     CriteriaResult,
     FhirResource,
     ImagingFinding,
@@ -46,9 +47,11 @@ from app.models import Session as SessionModel
 from app.models import SuggestedWorkupItem as SuggestedWorkupItemRow
 from app.schemas import (
     CaseSummaryResponse,
+    ClinicianDecisionResponse,
     ConflictingLabel,
     CriterionResult,
     CriterionStatus,
+    DecisionValue,
     EvidenceItem,
     EvidenceSourceResponse,
     IntakeAnswerResponse,
@@ -1248,6 +1251,36 @@ def _combine_risk_tier(
     return RiskTier.LOW
 
 
+def record_decision(
+    db: Session, persona: Persona, decision: DecisionValue, reason: str
+) -> ClinicianDecisionResponse:
+    """Save a clinician's decision and reason against this persona's case (AC-044),
+    retained for later engine tuning with no automated retraining pipeline running
+    on it (AC-045, NFR-013).
+    """
+    now = datetime.now(UTC)
+    db.add(
+        ClinicianDecision(
+            id=str(uuid4()),
+            persona_id=persona.id,
+            decision=decision.value,
+            reason=reason,
+            recorded_at=now,
+        )
+    )
+    db.flush()
+    return ClinicianDecisionResponse(saved=True, decision=decision, reason=reason, recorded_at=now)
+
+
+def _latest_decision(db: Session, persona: Persona) -> ClinicianDecision | None:
+    """The persona's most recently recorded clinician decision, if any (AC-044)."""
+    return db.scalars(
+        select(ClinicianDecision)
+        .where(ClinicianDecision.persona_id == persona.id)
+        .order_by(ClinicianDecision.recorded_at.desc())
+    ).first()
+
+
 def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     """The clinician one-page summary of the persona's recognised ASAS/SPARTAN
     criteria, each marked explicitly met or missing and, when met, linked to the
@@ -1311,6 +1344,8 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     workup = suggested_workup(criteria) if tier != RiskTier.INSUFFICIENT_HISTORY else []
     _record_suggested_workup(session, persona, workup)
 
+    latest_decision = _latest_decision(session, persona)
+
     return CaseSummaryResponse(
         risk_tier=tier,
         evidence_for=evidence_for,
@@ -1319,6 +1354,8 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         conflicting_labels=_conflicting_labels(session, persona),
         suggested_workup=workup,
         what_we_need=what_we_need,
+        decision=DecisionValue(latest_decision.decision) if latest_decision else None,
+        decision_reason=latest_decision.reason if latest_decision else None,
     )
 
 

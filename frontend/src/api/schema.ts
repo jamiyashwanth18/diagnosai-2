@@ -316,6 +316,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Decision
+         * @description Record a clinician decision (agree/disagree/need more info) with a reason
+         *     against a persona's case (AC-044), retained for later engine tuning with no
+         *     automated retraining pipeline running on it (AC-045, NFR-013). Raises
+         *     DECISION_CLINICIAN_ONLY when the signed-in caller is not a clinician, and
+         *     PERSONA_NOT_FOUND when the persona does not exist.
+         */
+        post: operations["record_decision_personas__id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model/train": {
         parameters: {
             query?: never;
@@ -393,6 +417,10 @@ export interface components {
          *     When the tier is Insufficient history (AC-024), what_we_need names the concrete
          *     items missing before the patient can be scored confidently, such as completing
          *     the intake and supplying older records (AC-025). Empty for any other tier.
+         *
+         *     decision and decision_reason carry the clinician's most recently recorded
+         *     decision on this case (AC-044), so it remains visible whenever the case summary
+         *     is retrieved again; both are null until a decision has been recorded.
          */
         CaseSummaryResponse: {
             riskTier: components["schemas"]["RiskTier"];
@@ -423,6 +451,37 @@ export interface components {
              * @default []
              */
             whatWeNeed: string[];
+            decision?: components["schemas"]["DecisionValue"] | null;
+            /** Decisionreason */
+            decisionReason?: string | null;
+        };
+        /**
+         * ClinicianDecisionRequest
+         * @description POST /personas/{id}/decision: the clinician's decision and the reason behind
+         *     it (AC-044).
+         */
+        ClinicianDecisionRequest: {
+            decision: components["schemas"]["DecisionValue"];
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * ClinicianDecisionResponse
+         * @description What POST /personas/{id}/decision returns once the decision and its reason are
+         *     saved against the persona's case (AC-044), retained for later engine tuning with
+         *     no automated retraining pipeline running on it (AC-045, NFR-013).
+         */
+        ClinicianDecisionResponse: {
+            /** Saved */
+            saved: boolean;
+            decision: components["schemas"]["DecisionValue"];
+            /** Reason */
+            reason: string;
+            /**
+             * Recordedat
+             * Format: date-time
+             */
+            recordedAt: string;
         };
         /**
          * ConflictingLabel
@@ -468,6 +527,13 @@ export interface components {
             /** Role */
             role: string;
         };
+        /**
+         * DecisionValue
+         * @description A clinician's decision on a persona's case (AC-044): agree, disagree or need
+         *     more info before deciding.
+         * @enum {string}
+         */
+        DecisionValue: "agree" | "disagree" | "need_more_info";
         /**
          * EvidenceItem
          * @description One piece of evidence for or against the diagnosis on the case summary
@@ -1437,6 +1503,62 @@ export interface operations {
             };
             /** @description Sign in first. */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_decision_personas__id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClinicianDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClinicianDecisionResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a clinician may record a decision. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

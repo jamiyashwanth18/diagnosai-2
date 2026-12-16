@@ -212,6 +212,22 @@ class SuggestedWorkupItem(Base):
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ClinicianDecision(Base):
+    """One clinician's decision (agree/disagree/need more info) with the reason behind
+    it, recorded against a persona's case (AC-044). Retained for later engine tuning;
+    no automated retraining pipeline reads or acts on it in the PoC (AC-045, NFR-013).
+    The case summary shows the persona's most recently recorded row.
+    """
+
+    __tablename__ = "clinician_decisions"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    decision: Mapped[str] = mapped_column(String(32), nullable=False)
+    reason: Mapped[str] = mapped_column(String(2000), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskResult(Base):
     """The model's score for one persona's ingested data (AC-019), produced by the
     most recently trained model artifact and feeding into the combined risk tier.
