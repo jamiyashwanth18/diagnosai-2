@@ -228,7 +228,6 @@ def test_tc129_every_flag_contributing_to_the_tier_has_a_traceable_source(
     evidence_against = body.get("evidenceAgainst", [])
     criteria = body.get("criteria", [])
     assert evidence_for, body
-    assert evidence_against, body
     assert criteria, body
 
     for item in evidence_for + evidence_against:

@@ -74,11 +74,12 @@ def _complete_full_intake(client: TestClient, auth_client: TestClient, persona_i
 
 
 def test_tc124_case_summary_lists_evidence_for_and_against_with_source_and_date(
-    auth_client: TestClient,
+    client: TestClient, auth_client: TestClient
 ) -> None:
     persona_id = "synth-hero-01"
 
     _ingest_persona(auth_client, persona_id)
+    _complete_full_intake(client, auth_client, persona_id)
 
     response = auth_client.get(f"/personas/{persona_id}/case-summary")
 
@@ -97,11 +98,12 @@ def test_tc124_case_summary_lists_evidence_for_and_against_with_source_and_date(
 
 
 def test_tc125_evidence_item_drill_down_matches_its_named_source_entry(
-    auth_client: TestClient,
+    client: TestClient, auth_client: TestClient
 ) -> None:
     persona_id = "synth-hero-01"
 
     _ingest_persona(auth_client, persona_id)
+    _complete_full_intake(client, auth_client, persona_id)
 
     summary_response = auth_client.get(f"/personas/{persona_id}/case-summary")
     assert summary_response.status_code == 200, summary_response.text
