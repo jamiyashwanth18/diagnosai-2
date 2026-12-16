@@ -251,13 +251,28 @@ class RiskTier(StrEnum):
 
 class EvidenceItem(ApiModel):
     """One piece of evidence for or against the diagnosis on the case summary
-    (AC-021): its description, the date it came from and the source it is tagged
-    with (a timeline entry, a report, an intake answer).
+    (AC-021, AC-022): its id (for the drill-down to its source timeline entry via
+    GET /personas/{id}/evidence/{evidence_id}/source), its description, the date it
+    came from and the name of the source timeline entry it is tagged with (a record,
+    a claim or an intake answer). Every flag contributing to the tier is traceable to
+    one of these (AC-023).
     """
 
+    id: str
     description: str
-    date: datetime | None = None
+    date: datetime
     source: str
+
+
+class EvidenceSourceResponse(ApiModel):
+    """What GET /personas/{id}/evidence/{evidence_id}/source returns: the source
+    timeline entry an evidence item is linked to (AC-022), so a clinician can drill
+    down from the evidence item to the record, claim or intake answer it came from.
+    """
+
+    date: datetime
+    description: str
+    provenance: ProvenanceTag
 
 
 class CaseSummaryResponse(ApiModel):

@@ -533,7 +533,7 @@
           "Personas"
         ],
         "summary": "Get Case Summary",
-        "description": "The clinician one-page summary of the persona's recognised ASAS/SPARTAN\ncriteria, each marked explicitly met or missing and, when met, linked to the\ntimeline entries that satisfied it (AC-016, AC-017).",
+        "description": "The clinician one-page summary of the persona's recognised ASAS/SPARTAN\ncriteria, each marked explicitly met or missing and, when met, linked to the\ntimeline entries that satisfied it (AC-016, AC-017), plus the top evidence for and\nagainst axSpA, each named to its source timeline entry with a date (AC-022,\nAC-023). Raises PERSONA_NOT_SCORED when the persona has not been scored yet.",
         "operationId": "get_case_summary_personas__id__case_summary_get",
         "security": [
           {
@@ -567,6 +567,72 @@
           },
           "404": {
             "description": "Persona not found."
+          },
+          "400": {
+            "description": "This persona has not been scored yet. Run POST /personas/{id}/ingest first."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas/{id}/evidence/{evidence_id}/source": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Evidence Source",
+        "description": "One-click drill-down from an evidence item on the case summary to its source\ntimeline entry (AC-022, AC-023). Raises EVIDENCE_NOT_FOUND when the id names no\nevidence item recorded for this persona.",
+        "operationId": "get_evidence_source_personas__id__evidence__evidence_id__source_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          },
+          {
+            "name": "evidence_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Evidence Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EvidenceSourceResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Evidence item not found."
           },
           "422": {
             "description": "Validation Error",
@@ -832,20 +898,17 @@
       },
       "EvidenceItem": {
         "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
           "description": {
             "type": "string",
             "title": "Description"
           },
           "date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
+            "format": "date-time",
             "title": "Date"
           },
           "source": {
@@ -855,11 +918,37 @@
         },
         "type": "object",
         "required": [
+          "id",
           "description",
+          "date",
           "source"
         ],
         "title": "EvidenceItem",
-        "description": "One piece of evidence for or against the diagnosis on the case summary\n(AC-021): its description, the date it came from and the source it is tagged\nwith (a timeline entry, a report, an intake answer)."
+        "description": "One piece of evidence for or against the diagnosis on the case summary\n(AC-021, AC-022): its id (for the drill-down to its source timeline entry via\nGET /personas/{id}/evidence/{evidence_id}/source), its description, the date it\ncame from and the name of the source timeline entry it is tagged with (a record,\na claim or an intake answer). Every flag contributing to the tier is traceable to\none of these (AC-023)."
+      },
+      "EvidenceSourceResponse": {
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Date"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "provenance": {
+            "$ref": "#/components/schemas/ProvenanceTag"
+          }
+        },
+        "type": "object",
+        "required": [
+          "date",
+          "description",
+          "provenance"
+        ],
+        "title": "EvidenceSourceResponse",
+        "description": "What GET /personas/{id}/evidence/{evidence_id}/source returns: the source\ntimeline entry an evidence item is linked to (AC-022), so a clinician can drill\ndown from the evidence item to the record, claim or intake answer it came from."
       },
       "HTTPValidationError": {
         "properties": {

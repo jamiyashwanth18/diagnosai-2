@@ -20,10 +20,12 @@ from xgboost import XGBClassifier
 
 from app.conditions import axspa
 from app.errors import (
+    EVIDENCE_NOT_FOUND,
     INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
+    PERSONA_NOT_SCORED,
     VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import (
@@ -36,12 +38,14 @@ from app.models import (
     Persona,
     RiskResult,
 )
+from app.models import EvidenceItem as EvidenceItemRow
 from app.models import Session as SessionModel
 from app.schemas import (
     CaseSummaryResponse,
     CriterionResult,
     CriterionStatus,
     EvidenceItem,
+    EvidenceSourceResponse,
     IntakeAnswerResponse,
     IntakeOption,
     IntakeQuestion,
@@ -984,49 +988,107 @@ def _report_source(report: FhirResource) -> str:
     return str(report.data.get("id") or report.resource_type)
 
 
-def _imaging_evidence_items(
-    session: Session, persona: Persona
-) -> tuple[list[EvidenceItem], list[EvidenceItem]]:
+def _new_evidence_row(
+    persona: Persona,
+    *,
+    direction: str,
+    description: str,
+    date: datetime,
+    source: str,
+    provenance: str,
+    evaluated_at: datetime,
+) -> EvidenceItemRow:
+    """One evidence_items row (AC-022, AC-023): `source` names the source timeline
+    entry (a record's or claim's description, or an intake answer's prompt and
+    value) and `provenance` is that entry's own provenance tag, so the drill-down
+    endpoint (GET /personas/{id}/evidence/{evidence_id}/source) can resolve both.
+    """
+    return EvidenceItemRow(
+        id=str(uuid4()),
+        persona_id=persona.id,
+        direction=direction,
+        description=description,
+        date=date,
+        source=source,
+        provenance=provenance,
+        evaluated_at=evaluated_at,
+    )
+
+
+def _criteria_evidence_rows(
+    persona: Persona, criteria: list[CriterionResult], evaluated_at: datetime
+) -> list[EvidenceItemRow]:
+    """One evidence-for row per timeline entry linked to a met criterion (AC-021's
+    "top evidence for"), each traceable to the intake answer it came from (AC-023).
+    """
+    return [
+        _new_evidence_row(
+            persona,
+            direction="for",
+            description=f"{criterion.name}: {entry.description}",
+            date=entry.date,
+            source=entry.description,
+            provenance=entry.provenance.value,
+            evaluated_at=evaluated_at,
+        )
+        for criterion in criteria
+        if criterion.status == CriterionStatus.MET
+        for entry in criterion.linked_entries
+    ]
+
+
+def _imaging_evidence_rows(
+    session: Session, persona: Persona, evaluated_at: datetime
+) -> tuple[list[EvidenceItemRow], list[EvidenceItemRow]]:
     """The persona's interpreted imaging findings, split into evidence for axSpA
     (a positive signal such as sacroiliitis or erosions) and evidence against it
     (a look-alike signal such as iliac-side-only sclerosis with no erosions,
-    AC-021), each carrying the source report's id and date.
+    AC-021), each traceable to the source radiology report entry (AC-023).
     """
     rows = session.execute(
         select(ImagingFinding, FhirResource)
         .join(FhirResource, ImagingFinding.fhir_resource_id == FhirResource.id)
         .where(ImagingFinding.persona_id == persona.id, ImagingFinding.llm_available.is_(True))
     ).all()
-    evidence_for: list[EvidenceItem] = []
-    evidence_against: list[EvidenceItem] = []
+    evidence_for: list[EvidenceItemRow] = []
+    evidence_against: list[EvidenceItemRow] = []
     for finding, report in rows:
         date_value = _record_date(report.data) or datetime.now(UTC)
-        item = EvidenceItem(
+        row = _new_evidence_row(
+            persona,
+            direction="against" if axspa.imaging_weighs_against_axspa(finding.findings) else "for",
             description=axspa.imaging_finding_description(finding.findings),
             date=date_value,
             source=_report_source(report),
+            provenance=ProvenanceTag.RECORD.value,
+            evaluated_at=evaluated_at,
         )
         if axspa.imaging_weighs_against_axspa(finding.findings):
-            evidence_against.append(item)
+            evidence_against.append(row)
         elif any(finding.findings.values()):
-            evidence_for.append(item)
+            evidence_for.append(row)
     return evidence_for, evidence_against
 
 
-def _criteria_evidence_for(criteria: list[CriterionResult]) -> list[EvidenceItem]:
-    """One evidence-for item per timeline entry linked to a met criterion (AC-021's
-    "top evidence for"), each carrying its own date and provenance as its source.
+def _record_evidence_items(
+    session: Session,
+    persona: Persona,
+    evidence_for_rows: list[EvidenceItemRow],
+    evidence_against_rows: list[EvidenceItemRow],
+) -> None:
+    """Persist the freshly evaluated evidence items (AC-022, AC-023), replacing
+    whatever this persona's previous case-summary run had recorded, so each row's id
+    still resolves through the drill-down endpoint until the case summary is
+    regenerated.
     """
-    return [
-        EvidenceItem(
-            description=f"{criterion.name}: {entry.description}",
-            date=entry.date,
-            source=entry.provenance.value,
-        )
-        for criterion in criteria
-        if criterion.status == CriterionStatus.MET
-        for entry in criterion.linked_entries
-    ]
+    session.execute(delete(EvidenceItemRow).where(EvidenceItemRow.persona_id == persona.id))
+    for row in [*evidence_for_rows, *evidence_against_rows]:
+        session.add(row)
+    session.flush()
+
+
+def _to_evidence_item(row: EvidenceItemRow) -> EvidenceItem:
+    return EvidenceItem(id=row.id, description=row.description, date=row.date, source=row.source)
 
 
 def _combine_risk_tier(
@@ -1064,11 +1126,10 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     timeline entries that satisfied it (AC-016, AC-017), and the single combined
     risk tier merging the rules result and the model score (AC-020), downgraded
     and never High for a look-alike patient whose imaging counter-evidence weighs
-    against axSpA, which is listed as evidence against (AC-021).
+    against axSpA, which is listed as evidence against (AC-021), each evidence item
+    traceable to its source timeline entry (AC-022, AC-023). Raises
+    PERSONA_NOT_SCORED when the persona has not been scored yet.
     """
-    criteria = evaluate_criteria(session, persona)
-    met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
-
     answered_keys = {
         row.question_key
         for row in session.scalars(
@@ -1078,10 +1139,24 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     intake_complete = len(answered_keys) >= len(INTAKE_QUESTIONS)
 
     risk_result = _latest_risk_result(session, persona)
+    # Too little history (an incomplete intake) is reported as Insufficient history
+    # regardless of scoring; once the intake is complete, the ingest pipeline is
+    # expected to have scored the persona already, so a missing score at that point
+    # is rejected rather than silently treated as Insufficient history.
+    if intake_complete and risk_result is None:
+        raise HTTPException(*PERSONA_NOT_SCORED)
     model_score = risk_result.model_score if risk_result is not None else None
 
-    imaging_evidence_for, evidence_against = _imaging_evidence_items(session, persona)
-    evidence_for = _criteria_evidence_for(criteria) + imaging_evidence_for
+    criteria = evaluate_criteria(session, persona)
+    met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
+
+    evaluated_at = datetime.now(UTC)
+    criteria_for_rows = _criteria_evidence_rows(persona, criteria, evaluated_at)
+    imaging_for_rows, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
+    evidence_for_rows = criteria_for_rows + imaging_for_rows
+    _record_evidence_items(session, persona, evidence_for_rows, evidence_against_rows)
+    evidence_for = [_to_evidence_item(row) for row in evidence_for_rows]
+    evidence_against = [_to_evidence_item(row) for row in evidence_against_rows]
 
     history_span_days = _reachable_history_span_days(session, persona)
     history_insufficient = (
@@ -1220,6 +1295,26 @@ def get_visit_prep(session: Session, persona: Persona) -> VisitPrepResponse:
         timeline_story=_timeline_story(entries),
         patterns_to_raise=patterns,
         questions_to_ask=questions,
+    )
+
+
+def get_evidence_source(
+    session: Session, persona: Persona, evidence_id: str
+) -> EvidenceSourceResponse:
+    """The source timeline entry one evidence item on the case summary is traceable
+    to (AC-022, AC-023): its date, description and provenance. Raises
+    EVIDENCE_NOT_FOUND when the id names no evidence item recorded for this persona
+    (whether it never existed or the case summary has since been regenerated).
+    """
+    row = session.scalars(
+        select(EvidenceItemRow).where(
+            EvidenceItemRow.id == evidence_id, EvidenceItemRow.persona_id == persona.id
+        )
+    ).first()
+    if row is None:
+        raise HTTPException(*EVIDENCE_NOT_FOUND)
+    return EvidenceSourceResponse(
+        date=row.date, description=row.source, provenance=ProvenanceTag(row.provenance)
     )
 
 

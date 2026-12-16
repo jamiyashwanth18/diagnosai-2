@@ -210,6 +210,40 @@ def test_tc035_ingested_patient_receives_a_model_score_that_feeds_the_combined_t
     assert body.get("riskTier"), body
 
 
+def test_tc129_every_flag_contributing_to_the_tier_has_a_traceable_source(
+    client: TestClient, auth_client: TestClient
+) -> None:
+    persona_id = "synth-hero-03"
+
+    _ingest_persona(auth_client, persona_id)
+    _complete_full_intake(client, auth_client, persona_id)
+
+    response = auth_client.get(f"/personas/{persona_id}/case-summary")
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body.get("riskTier")
+
+    evidence_for = body.get("evidenceFor", [])
+    evidence_against = body.get("evidenceAgainst", [])
+    criteria = body.get("criteria", [])
+    assert evidence_for, body
+    assert evidence_against, body
+    assert criteria, body
+
+    for item in evidence_for + evidence_against:
+        assert item.get("date"), item
+        assert item.get("source"), item
+
+    met_criteria = [c for c in criteria if c["status"] == "met"]
+    assert met_criteria, criteria
+    for criterion in met_criteria:
+        assert criterion.get("linkedEntries"), criterion
+        for entry in criterion["linkedEntries"]:
+            assert entry.get("date"), entry
+            assert entry.get("description"), entry
+
+
 def test_tc094_llm_extracted_imaging_findings_stored_as_evidence(
     auth_client: TestClient,
 ) -> None:

@@ -169,6 +169,31 @@ class CriteriaResult(Base):
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class EvidenceItem(Base):
+    """One piece of evidence for or against axSpA shown on a persona's case summary
+    (AC-022), traceable to the source timeline entry (a record, a claim or an intake
+    answer) it came from (AC-023). Re-evaluated and replaced each time the case
+    summary is generated for the persona, so an id handed out by one case-summary
+    response still resolves through GET /personas/{id}/evidence/{evidence_id}/source
+    until the next time the case summary is regenerated.
+    """
+
+    __tablename__ = "evidence_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    # "for" or "against" axSpA (AC-021, AC-022).
+    direction: Mapped[str] = mapped_column(String(16), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # The name of the source timeline entry this item is traceable to (AC-023).
+    source: Mapped[str] = mapped_column(String(500), nullable=False)
+    # The source timeline entry's provenance tag ("Record", "Insurance claim", "You
+    # told us"), so the drill-down endpoint can report it (AC-022).
+    provenance: Mapped[str] = mapped_column(String(32), nullable=False)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskResult(Base):
     """The model's score for one persona's ingested data (AC-019), produced by the
     most recently trained model artifact and feeding into the combined risk tier.

@@ -233,9 +233,33 @@ export interface paths {
          * Get Case Summary
          * @description The clinician one-page summary of the persona's recognised ASAS/SPARTAN
          *     criteria, each marked explicitly met or missing and, when met, linked to the
-         *     timeline entries that satisfied it (AC-016, AC-017).
+         *     timeline entries that satisfied it (AC-016, AC-017), plus the top evidence for and
+         *     against axSpA, each named to its source timeline entry with a date (AC-022,
+         *     AC-023). Raises PERSONA_NOT_SCORED when the persona has not been scored yet.
          */
         get: operations["get_case_summary_personas__id__case_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/personas/{id}/evidence/{evidence_id}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Evidence Source
+         * @description One-click drill-down from an evidence item on the case summary to its source
+         *     timeline entry (AC-022, AC-023). Raises EVIDENCE_NOT_FOUND when the id names no
+         *     evidence item recorded for this persona.
+         */
+        get: operations["get_evidence_source_personas__id__evidence__evidence_id__source_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -387,16 +411,40 @@ export interface components {
         /**
          * EvidenceItem
          * @description One piece of evidence for or against the diagnosis on the case summary
-         *     (AC-021): its description, the date it came from and the source it is tagged
-         *     with (a timeline entry, a report, an intake answer).
+         *     (AC-021, AC-022): its id (for the drill-down to its source timeline entry via
+         *     GET /personas/{id}/evidence/{evidence_id}/source), its description, the date it
+         *     came from and the name of the source timeline entry it is tagged with (a record,
+         *     a claim or an intake answer). Every flag contributing to the tier is traceable to
+         *     one of these (AC-023).
          */
         EvidenceItem: {
+            /** Id */
+            id: string;
             /** Description */
             description: string;
-            /** Date */
-            date?: string | null;
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
             /** Source */
             source: string;
+        };
+        /**
+         * EvidenceSourceResponse
+         * @description What GET /personas/{id}/evidence/{evidence_id}/source returns: the source
+         *     timeline entry an evidence item is linked to (AC-022), so a clinician can drill
+         *     down from the evidence item to the record, claim or intake answer it came from.
+         */
+        EvidenceSourceResponse: {
+            /**
+             * Date
+             * Format: date-time
+             */
+            date: string;
+            /** Description */
+            description: string;
+            provenance: components["schemas"]["ProvenanceTag"];
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1117,6 +1165,13 @@ export interface operations {
                     "application/json": components["schemas"]["CaseSummaryResponse"];
                 };
             };
+            /** @description This persona has not been scored yet. Run POST /personas/{id}/ingest first. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Sign in first. */
             401: {
                 headers: {
@@ -1125,6 +1180,52 @@ export interface operations {
                 content?: never;
             };
             /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_evidence_source_personas__id__evidence__evidence_id__source_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                evidence_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvidenceSourceResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Evidence item not found. */
             404: {
                 headers: {
                     [name: string]: unknown;

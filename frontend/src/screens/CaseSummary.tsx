@@ -382,6 +382,7 @@ export default function Screen() {
   const [criteria, setCriteria] = React.useState([]);
   const [criteriaState, setCriteriaState] = React.useState("loading");
   const [riskTier, setRiskTier] = React.useState(null);
+  const [evidenceFor, setEvidenceFor] = React.useState([]);
   const [evidenceAgainst, setEvidenceAgainst] = React.useState([]);
   const [whatWeNeed, setWhatWeNeed] = React.useState([]);
   const closeRef = React.useRef(null);
@@ -409,12 +410,14 @@ export default function Screen() {
       if (error || !data) {
         setCriteriaState("error");
         setRiskTier(null);
+        setEvidenceFor([]);
         setEvidenceAgainst([]);
         setWhatWeNeed([]);
         return;
       }
       setCriteria(data.criteria);
       setRiskTier(data.riskTier);
+      setEvidenceFor(data.evidenceFor || []);
       setEvidenceAgainst(data.evidenceAgainst || []);
       setWhatWeNeed(data.whatWeNeed || []);
       setCriteriaState("ready");
@@ -460,14 +463,47 @@ export default function Screen() {
   };
 
   const panel = { backgroundColor: rgba(ink, 0.06), borderRadius: brand.radius };
-  const evItems = (list, dir) =>
+
+  const openEvidenceSource = async (item) => {
+    setSource({
+      label: item.description,
+      date: item.date,
+      prov: item.source,
+      desc: "Loading the source timeline entry...",
+      loading: true,
+      error: false,
+    });
+    const { data, error } = await api.GET("/personas/{id}/evidence/{evidence_id}/source", {
+      params: { path: { id: personaId, evidence_id: item.id } },
+    });
+    setSource((current) => {
+      if (!current) return current;
+      if (error || !data) {
+        return {
+          ...current,
+          loading: false,
+          error: true,
+          desc: "We could not load the source timeline entry for this evidence item.",
+        };
+      }
+      return {
+        label: item.description,
+        date: data.date,
+        prov: data.provenance,
+        desc: data.description,
+        loading: false,
+        error: false,
+      };
+    });
+  };
+
+  const evidenceListItems = (list) =>
     list.map((e) => ({
       id: e.id,
-      title: e.label,
-      subtitle: e.desc,
+      title: e.description,
+      subtitle: e.source,
       meta: e.date,
-      badge: e.prov,
-      _dir: dir,
+      badge: e.source,
       _raw: e,
     }));
 
@@ -482,14 +518,8 @@ export default function Screen() {
   }));
   const criteriaMetCount = criteriaRows.filter((r) => r.status === "Met").length;
 
-  const counterEvidenceItems = evidenceAgainst.map((e, i) => ({
-    id: "against-" + i,
-    title: e.description,
-    subtitle: e.source,
-    meta: e.date,
-    badge: e.source,
-    _raw: { label: e.description, date: e.date, prov: e.source, desc: e.description },
-  }));
+  const evidenceForItems = evidenceListItems(evidenceFor);
+  const counterEvidenceItems = evidenceListItems(evidenceAgainst);
 
   const decList = decisions[personaId] || [];
   const outcome = outcomes[personaId];
@@ -797,12 +827,24 @@ export default function Screen() {
                     <p className="mb-4 mt-1 text-sm" style={{ color: brand.neutralColor }}>
                       select an item to open the source timeline entry behind it.
                     </p>
-                    <DataList
-                      items={evItems(p.for, "for")}
-                      onItemClick={(i) => setSource(i._raw)}
-                      state={p.for.length ? "ready" : "empty"}
-                      emptyText="nothing in the reachable records supports axspa yet."
-                    />
+                    {criteriaState === "error" ? (
+                      <p role="alert" className="text-sm">
+                        We could not load the evidence for axSpA for this case.
+                      </p>
+                    ) : (
+                      <DataList
+                        items={evidenceForItems}
+                        onItemClick={(i) => openEvidenceSource(i._raw)}
+                        state={
+                          criteriaState === "loading"
+                            ? "loading"
+                            : evidenceForItems.length
+                              ? "ready"
+                              : "empty"
+                        }
+                        emptyText="nothing in the reachable records supports axspa yet."
+                      />
+                    )}
                   </div>
                   <div>
                     <h2 className="text-xl italic" style={{ fontFamily: brand.fontHeading }}>
@@ -818,7 +860,7 @@ export default function Screen() {
                     ) : (
                       <DataList
                         items={counterEvidenceItems}
-                        onItemClick={(i) => setSource(i._raw)}
+                        onItemClick={(i) => openEvidenceSource(i._raw)}
                         state={
                           criteriaState === "loading"
                             ? "loading"
@@ -1023,7 +1065,7 @@ export default function Screen() {
               <h2 id="src-h" className="text-xl italic" style={{ fontFamily: brand.fontHeading }}>
                 Source timeline entry
               </h2>
-              <Badge>{source.prov}</Badge>
+              {source.loading ? null : <Badge>{source.prov}</Badge>}
             </div>
             <p
               className="mt-4 text-sm"
@@ -1032,7 +1074,9 @@ export default function Screen() {
               {source.date}
             </p>
             <p className="mt-1 text-base font-semibold">{source.label}</p>
-            <p className="mt-3 text-base leading-relaxed">{source.desc}</p>
+            <p role={source.error ? "alert" : undefined} className="mt-3 text-base leading-relaxed">
+              {source.desc}
+            </p>
             <div className="mt-7 flex flex-wrap justify-end gap-3">
               <Button
                 ref={closeRef}
