@@ -137,17 +137,13 @@ def test_tc128_case_summary_for_an_ingested_but_not_yet_scored_persona_is_reject
 ) -> None:
     persona_id = "synth-hero-06"
 
+    # Per the API spec, GET .../case-summary raises PERSONA_NOT_SCORED ("This persona
+    # has not been scored yet. Run POST /personas/{id}/ingest first.") whenever the
+    # ingest-score pipeline has never been run for the persona. synth-hero-06's FHIR
+    # records and claims exist as seed data and its intake is completed here, but
+    # POST /personas/{id}/ingest (and so scoring) is deliberately never called, so the
+    # persona is not yet scored.
     _complete_full_intake(client, auth_client, persona_id)
-
-    # A model has been trained (infrastructure precondition for ingest to be accepted
-    # at all, AC-019), but synth-hero-06 itself has not yet been scored: the ingest job
-    # is only just enqueued, with no poll for it to settle, so the case summary must
-    # reject the request rather than return a tier or evidence lists.
-    train_response = auth_client.post("/model/train", json={"datasetVersion": "v0.1"})
-    assert train_response.status_code == 200, train_response.text
-
-    ingest_response = auth_client.post(f"/personas/{persona_id}/ingest")
-    assert ingest_response.status_code == 200, ingest_response.text
 
     response = auth_client.get(f"/personas/{persona_id}/case-summary")
 
