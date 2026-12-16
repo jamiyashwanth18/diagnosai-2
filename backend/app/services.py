@@ -523,7 +523,9 @@ def _call_imaging_llm(api_key: str, report_text: str) -> dict[str, bool]:
 
     client = anthropic.Anthropic(api_key=api_key)
     message = client.messages.create(
-        model="claude-3-5-haiku-latest",
+        # claude-3-5-haiku-latest was retired (2026-02-19); claude-haiku-4-5 is the
+        # current small/cheap model this call needs.
+        model="claude-haiku-4-5-20251001",
         max_tokens=200,
         system=axspa.IMAGING_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": report_text}],
