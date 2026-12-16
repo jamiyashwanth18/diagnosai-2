@@ -8,10 +8,11 @@ persona, and a request with no session.
 """
 
 import time
-from collections import defaultdict
 
 import pytest
 from fastapi.testclient import TestClient
+
+from app import services
 
 _POLL_INTERVAL_SECONDS = 2
 _POLL_TIMEOUT_SECONDS = 30
@@ -86,11 +87,19 @@ def test_tc154_drill_down_to_source_timeline_entry_succeeds_for_a_valid_evidence
     # imaging finding (AC-027/NFR-009 fallback) and no DR-SI-01 evidence item would
     # exist to drill down into. Stand in for the hosted LLM: configure the key so the
     # ingestion pipeline takes the interpret path, and replace the call itself so it
-    # succeeds without a real network call, marking the finding as interpreted.
+    # returns the same interpretation the precondition describes for DR-SI-01
+    # (sclerosis present on the iliac side only; no erosions; no bone marrow edema),
+    # without a real network call.
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-placeholder-key")
     monkeypatch.setattr(
-        "app.services._call_imaging_llm",
-        lambda api_key, report_text: defaultdict(bool),
+        services,
+        "_call_imaging_llm",
+        lambda api_key, report_text: {
+            "sacroiliitis": False,
+            "iliac_side_only_sclerosis": True,
+            "erosions_present": False,
+            "bone_marrow_edema": False,
+        },
     )
 
     _ingest_persona(auth_client, persona_id)
