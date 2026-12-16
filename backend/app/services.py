@@ -40,6 +40,7 @@ from app.schemas import (
     CaseSummaryResponse,
     CriterionResult,
     CriterionStatus,
+    EvidenceItem,
     IntakeAnswerResponse,
     IntakeOption,
     IntakeQuestion,
@@ -51,6 +52,7 @@ from app.schemas import (
     ProvenanceTag,
     RedeemRequest,
     RedeemResponse,
+    RiskTier,
     TimelineEntry,
     TrainModelResponse,
 )
@@ -897,12 +899,142 @@ def _record_criteria_results(
     session.flush()
 
 
+# A rules signal needs at least this many met criteria to count as "firing
+# positive" (AC-021: a look-alike patient "whose rules fire positive").
+RULES_POSITIVE_MET_COUNT = 2
+
+# The model score (0..1 probability) at or above which the model's own signal
+# counts as positive, feeding into the combined tier (AC-020).
+MODEL_POSITIVE_SCORE = 0.5
+
+
+def _latest_risk_result(session: Session, persona: Persona) -> RiskResult | None:
+    """The persona's most recently produced model score, or None when scoring has
+    never run for it.
+    """
+    return session.scalars(
+        select(RiskResult)
+        .where(RiskResult.persona_id == persona.id)
+        .order_by(RiskResult.created_at.desc())
+    ).first()
+
+
+def _report_source(report: FhirResource) -> str:
+    """The evidence item's source: the radiology report's own FHIR id when it has
+    one (for example DR-SI-01), falling back to its resource type.
+    """
+    return str(report.data.get("id") or report.resource_type)
+
+
+def _imaging_evidence_items(
+    session: Session, persona: Persona
+) -> tuple[list[EvidenceItem], list[EvidenceItem]]:
+    """The persona's interpreted imaging findings, split into evidence for axSpA
+    (a positive signal such as sacroiliitis or erosions) and evidence against it
+    (a look-alike signal such as iliac-side-only sclerosis with no erosions,
+    AC-021), each carrying the source report's id and date.
+    """
+    rows = session.execute(
+        select(ImagingFinding, FhirResource)
+        .join(FhirResource, ImagingFinding.fhir_resource_id == FhirResource.id)
+        .where(ImagingFinding.persona_id == persona.id, ImagingFinding.llm_available.is_(True))
+    ).all()
+    evidence_for: list[EvidenceItem] = []
+    evidence_against: list[EvidenceItem] = []
+    for finding, report in rows:
+        date_value = _record_date(report.data) or datetime.now(UTC)
+        item = EvidenceItem(
+            description=axspa.imaging_finding_description(finding.findings),
+            date=date_value,
+            source=_report_source(report),
+        )
+        if axspa.imaging_weighs_against_axspa(finding.findings):
+            evidence_against.append(item)
+        elif any(finding.findings.values()):
+            evidence_for.append(item)
+    return evidence_for, evidence_against
+
+
+def _criteria_evidence_for(criteria: list[CriterionResult]) -> list[EvidenceItem]:
+    """One evidence-for item per timeline entry linked to a met criterion (AC-021's
+    "top evidence for"), each carrying its own date and provenance as its source.
+    """
+    return [
+        EvidenceItem(
+            description=f"{criterion.name}: {entry.description}",
+            date=entry.date,
+            source=entry.provenance.value,
+        )
+        for criterion in criteria
+        if criterion.status == CriterionStatus.MET
+        for entry in criterion.linked_entries
+    ]
+
+
+def _combine_risk_tier(
+    *,
+    met_criteria_count: int,
+    model_score: float | None,
+    counter_evidence_present: bool,
+    intake_complete: bool,
+) -> RiskTier:
+    """Merge the rules engine result and the model score into the single combined
+    risk tier (AC-020). Too little history to produce a confident result (the
+    patient's symptom intake is not yet complete) is Insufficient history. A
+    look-alike patient whose rules fire positive but whose imaging counter-evidence
+    weighs against axSpA is never shown as High (AC-021): at best Moderate.
+    """
+    if not intake_complete:
+        return RiskTier.INSUFFICIENT_HISTORY
+    rules_positive = met_criteria_count >= RULES_POSITIVE_MET_COUNT
+    model_positive = model_score is not None and model_score >= MODEL_POSITIVE_SCORE
+    if counter_evidence_present:
+        return RiskTier.MODERATE if (rules_positive or model_positive) else RiskTier.LOW
+    if rules_positive and model_positive:
+        return RiskTier.HIGH
+    if rules_positive or model_positive:
+        return RiskTier.MODERATE
+    return RiskTier.LOW
+
+
 def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     """The clinician one-page summary of the persona's recognised ASAS/SPARTAN
     criteria, each marked explicitly met or missing and, when met, linked to the
-    timeline entries that satisfied it (AC-016, AC-017).
+    timeline entries that satisfied it (AC-016, AC-017), and the single combined
+    risk tier merging the rules result and the model score (AC-020), downgraded
+    and never High for a look-alike patient whose imaging counter-evidence weighs
+    against axSpA, which is listed as evidence against (AC-021).
     """
-    return CaseSummaryResponse(criteria=evaluate_criteria(session, persona))
+    criteria = evaluate_criteria(session, persona)
+    met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
+
+    answered_keys = {
+        row.question_key
+        for row in session.scalars(
+            select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)
+        ).all()
+    }
+    intake_complete = len(answered_keys) >= len(INTAKE_QUESTIONS)
+
+    risk_result = _latest_risk_result(session, persona)
+    model_score = risk_result.model_score if risk_result is not None else None
+
+    imaging_evidence_for, evidence_against = _imaging_evidence_items(session, persona)
+    evidence_for = _criteria_evidence_for(criteria) + imaging_evidence_for
+
+    tier = _combine_risk_tier(
+        met_criteria_count=met_criteria_count,
+        model_score=model_score,
+        counter_evidence_present=bool(evidence_against),
+        intake_complete=intake_complete,
+    )
+
+    return CaseSummaryResponse(
+        risk_tier=tier,
+        evidence_for=evidence_for,
+        evidence_against=evidence_against,
+        criteria=criteria,
+    )
 
 
 def score_persona(session: Session, persona: Persona) -> RiskResult:

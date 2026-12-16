@@ -114,3 +114,63 @@ describe("Case Summary: ASAS/SPARTAN criteria", () => {
     });
   });
 });
+
+describe("Case Summary: combined risk tier and counter-evidence", () => {
+  it("[AC-020] shows the single combined risk tier returned by the engine", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Low",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { level: 2, name: /combined risk tier/i }),
+      ).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(screen.getByText("now: low")).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-021] lists the counter-evidence for a look-alike patient and the tier is not High", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Moderate",
+        evidenceFor: [],
+        evidenceAgainst: [
+          {
+            description: "Triangular iliac-side sclerosis, no erosions, osteitis condensans ilii",
+            date: "2024-11-05T00:00:00Z",
+            source: "Record",
+          },
+          {
+            description: "HLA-B27 negative",
+            date: "2024-11-20T00:00:00Z",
+            source: "Record",
+          },
+        ],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Triangular iliac-side sclerosis, no erosions, osteitis condensans ilii"),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText("HLA-B27 negative")).toBeInTheDocument();
+    expect(screen.queryByText("now: high")).not.toBeInTheDocument();
+  });
+});

@@ -656,20 +656,56 @@
     "schemas": {
       "CaseSummaryResponse": {
         "properties": {
+          "riskTier": {
+            "$ref": "#/components/schemas/RiskTier"
+          },
+          "evidenceFor": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array",
+            "title": "Evidencefor",
+            "default": []
+          },
+          "evidenceAgainst": {
+            "items": {
+              "$ref": "#/components/schemas/EvidenceItem"
+            },
+            "type": "array",
+            "title": "Evidenceagainst",
+            "default": []
+          },
           "criteria": {
             "items": {
               "$ref": "#/components/schemas/CriterionResult"
             },
             "type": "array",
             "title": "Criteria"
+          },
+          "conflictingLabels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Conflictinglabels",
+            "default": []
+          },
+          "suggestedWorkup": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Suggestedworkup",
+            "default": []
           }
         },
         "type": "object",
         "required": [
+          "riskTier",
           "criteria"
         ],
         "title": "CaseSummaryResponse",
-        "description": "What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN\ncriterion set, each marked explicitly met or missing (AC-016, AC-017)."
+        "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup."
       },
       "CriterionResult": {
         "properties": {
@@ -728,6 +764,37 @@
           "role"
         ],
         "title": "CurrentUser"
+      },
+      "EvidenceItem": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "source"
+        ],
+        "title": "EvidenceItem",
+        "description": "One piece of evidence for or against the diagnosis on the case summary\n(AC-021): its description, the date it came from and the source it is tagged\nwith (a timeline entry, a report, an intake answer)."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1110,6 +1177,17 @@
           "expiresAt"
         ],
         "title": "RedeemResponse"
+      },
+      "RiskTier": {
+        "type": "string",
+        "enum": [
+          "High",
+          "Moderate",
+          "Low",
+          "Insufficient history"
+        ],
+        "title": "RiskTier",
+        "description": "The single combined risk tier shown for a patient (AC-020), merging the rules\nengine result and the model score so the clinician sees one status instead of two\nconflicting numbers. A look-alike presentation whose counter-evidence weighs\nagainst axSpA is never shown as High (AC-021)."
       },
       "SkippedResourceCount": {
         "properties": {

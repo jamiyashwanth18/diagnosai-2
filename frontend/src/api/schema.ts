@@ -290,12 +290,35 @@ export interface components {
     schemas: {
         /**
          * CaseSummaryResponse
-         * @description What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN
-         *     criterion set, each marked explicitly met or missing (AC-016, AC-017).
+         * @description What GET /personas/{id}/case-summary returns: the single combined risk tier
+         *     (AC-020), the top evidence for and against it (AC-021), the full recognised
+         *     ASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),
+         *     any conflicting labels across sources, and the suggested workup.
          */
         CaseSummaryResponse: {
+            riskTier: components["schemas"]["RiskTier"];
+            /**
+             * Evidencefor
+             * @default []
+             */
+            evidenceFor: components["schemas"]["EvidenceItem"][];
+            /**
+             * Evidenceagainst
+             * @default []
+             */
+            evidenceAgainst: components["schemas"]["EvidenceItem"][];
             /** Criteria */
             criteria: components["schemas"]["CriterionResult"][];
+            /**
+             * Conflictinglabels
+             * @default []
+             */
+            conflictingLabels: string[];
+            /**
+             * Suggestedworkup
+             * @default []
+             */
+            suggestedWorkup: string[];
         };
         /**
          * CriterionResult
@@ -327,6 +350,20 @@ export interface components {
             email: string;
             /** Role */
             role: string;
+        };
+        /**
+         * EvidenceItem
+         * @description One piece of evidence for or against the diagnosis on the case summary
+         *     (AC-021): its description, the date it came from and the source it is tagged
+         *     with (a timeline entry, a report, an intake answer).
+         */
+        EvidenceItem: {
+            /** Description */
+            description: string;
+            /** Date */
+            date?: string | null;
+            /** Source */
+            source: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -501,6 +538,15 @@ export interface components {
              */
             expiresAt: string;
         };
+        /**
+         * RiskTier
+         * @description The single combined risk tier shown for a patient (AC-020), merging the rules
+         *     engine result and the model score so the clinician sees one status instead of two
+         *     conflicting numbers. A look-alike presentation whose counter-evidence weighs
+         *     against axSpA is never shown as High (AC-021).
+         * @enum {string}
+         */
+        RiskTier: "High" | "Moderate" | "Low" | "Insufficient history";
         /**
          * SkippedResourceCount
          * @description One unsupported FHIR resource type found in the bundle, and how many entries of it.

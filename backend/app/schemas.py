@@ -236,9 +236,40 @@ class CriterionResult(ApiModel):
     linked_entries: list[TimelineEntry] = []
 
 
-class CaseSummaryResponse(ApiModel):
-    """What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN
-    criterion set, each marked explicitly met or missing (AC-016, AC-017).
+class RiskTier(StrEnum):
+    """The single combined risk tier shown for a patient (AC-020), merging the rules
+    engine result and the model score so the clinician sees one status instead of two
+    conflicting numbers. A look-alike presentation whose counter-evidence weighs
+    against axSpA is never shown as High (AC-021).
     """
 
+    HIGH = "High"
+    MODERATE = "Moderate"
+    LOW = "Low"
+    INSUFFICIENT_HISTORY = "Insufficient history"
+
+
+class EvidenceItem(ApiModel):
+    """One piece of evidence for or against the diagnosis on the case summary
+    (AC-021): its description, the date it came from and the source it is tagged
+    with (a timeline entry, a report, an intake answer).
+    """
+
+    description: str
+    date: datetime | None = None
+    source: str
+
+
+class CaseSummaryResponse(ApiModel):
+    """What GET /personas/{id}/case-summary returns: the single combined risk tier
+    (AC-020), the top evidence for and against it (AC-021), the full recognised
+    ASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),
+    any conflicting labels across sources, and the suggested workup.
+    """
+
+    risk_tier: RiskTier
+    evidence_for: list[EvidenceItem] = []
+    evidence_against: list[EvidenceItem] = []
     criteria: list[CriterionResult]
+    conflicting_labels: list[str] = []
+    suggested_workup: list[str] = []

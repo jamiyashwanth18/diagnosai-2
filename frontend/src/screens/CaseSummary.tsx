@@ -381,10 +381,12 @@ export default function Screen() {
   const [tierShift, setTierShift] = React.useState({});
   const [criteria, setCriteria] = React.useState([]);
   const [criteriaState, setCriteriaState] = React.useState("loading");
+  const [riskTier, setRiskTier] = React.useState(null);
+  const [evidenceAgainst, setEvidenceAgainst] = React.useState([]);
   const closeRef = React.useRef(null);
 
   const p = PERSONAS.find((x) => x.id === personaId);
-  const tier = tierShift[personaId] || p.tier;
+  const tier = tierShift[personaId] || riskTier || p.tier;
   const insufficient = tier === "Insufficient history";
   const ink = brand.primaryColor;
   const cream = brand.backgroundColor;
@@ -405,9 +407,13 @@ export default function Screen() {
       if (cancelled) return;
       if (error || !data) {
         setCriteriaState("error");
+        setRiskTier(null);
+        setEvidenceAgainst([]);
         return;
       }
       setCriteria(data.criteria);
+      setRiskTier(data.riskTier);
+      setEvidenceAgainst(data.evidenceAgainst || []);
       setCriteriaState("ready");
     })();
     return () => {
@@ -472,6 +478,15 @@ export default function Screen() {
     linkedEntries: c.linkedEntries,
   }));
   const criteriaMetCount = criteriaRows.filter((r) => r.status === "Met").length;
+
+  const counterEvidenceItems = evidenceAgainst.map((e, i) => ({
+    id: "against-" + i,
+    title: e.description,
+    subtitle: e.source,
+    meta: e.date,
+    badge: e.source,
+    _raw: { label: e.description, date: e.date, prov: e.source, desc: e.description },
+  }));
 
   const decList = decisions[personaId] || [];
   const outcome = outcomes[personaId];
@@ -787,12 +802,24 @@ export default function Screen() {
                     <p className="mb-4 mt-1 text-sm" style={{ color: brand.neutralColor }}>
                       counter-evidence is kept on the page, not filtered out.
                     </p>
-                    <DataList
-                      items={evItems(p.against, "against")}
-                      onItemClick={(i) => setSource(i._raw)}
-                      state={p.against.length ? "ready" : "empty"}
-                      emptyText="no counter-evidence found in the reachable records."
-                    />
+                    {criteriaState === "error" ? (
+                      <p role="alert" className="text-sm">
+                        We could not load the evidence against axSpA for this case.
+                      </p>
+                    ) : (
+                      <DataList
+                        items={counterEvidenceItems}
+                        onItemClick={(i) => setSource(i._raw)}
+                        state={
+                          criteriaState === "loading"
+                            ? "loading"
+                            : counterEvidenceItems.length
+                              ? "ready"
+                              : "empty"
+                        }
+                        emptyText="no counter-evidence found in the reachable records."
+                      />
+                    )}
                   </div>
                 </section>
               ) : null}
