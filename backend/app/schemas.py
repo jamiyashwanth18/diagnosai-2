@@ -196,6 +196,18 @@ class IntakeAnswerResponse(ApiModel):
     next_question_key: str | None
 
 
+class ImagingFindingRead(ApiModel):
+    """One sacroiliitis/erosion finding read from a persona's radiology report by the
+    hosted LLM (AC-026), or the placeholder recorded when no LLM key is configured
+    (AC-027), linked to that report entry's date.
+    """
+
+    description: str
+    weighs_against_axspa: bool
+    report_date: datetime
+    llm_available: bool
+
+
 class IntakeSubmitResponse(ApiModel):
     """What POST /personas/{id}/intake/submit returns: whether the intake completed, and
     how many answers were added to the timeline, each tagged 'You told us'.

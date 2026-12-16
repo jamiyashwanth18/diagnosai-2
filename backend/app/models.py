@@ -127,6 +127,29 @@ class ModelArtifact(Base):
     trained_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ImagingFinding(Base):
+    """One sacroiliitis/erosion interpretation of a persona's synthetic radiology
+    report text, linked to the DiagnosticReport entry it was read from (AC-026).
+    `llm_available` is False, and `findings`/`cited_text` are empty, when no hosted
+    LLM API key was configured at the time the report was processed (AC-027): the
+    row still exists so the missing interpretation can be reported rather than
+    silently treated as a negative finding.
+    """
+
+    __tablename__ = "imaging_findings"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    fhir_resource_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("fhir_resources.id"), nullable=False
+    )
+    # sacroiliitis / iliac_side_only_sclerosis / erosions_present / bone_marrow_edema
+    # -> bool, empty when llm_available is False.
+    findings: Mapped[dict[str, bool]] = mapped_column(JSON, nullable=False, default=dict)
+    llm_available: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    cited_text: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+
+
 class RiskResult(Base):
     """The model's score for one persona's ingested data (AC-019), produced by the
     most recently trained model artifact and feeding into the combined risk tier.

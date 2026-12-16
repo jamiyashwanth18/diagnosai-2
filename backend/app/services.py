@@ -24,7 +24,15 @@ from app.errors import (
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
 )
-from app.models import FhirResource, IntakeAnswer, Invite, ModelArtifact, Persona, RiskResult
+from app.models import (
+    FhirResource,
+    ImagingFinding,
+    IntakeAnswer,
+    Invite,
+    ModelArtifact,
+    Persona,
+    RiskResult,
+)
 from app.models import Session as SessionModel
 from app.schemas import (
     IntakeAnswerResponse,
@@ -333,6 +341,7 @@ def ingest_persona(session: Session, persona: Persona) -> None:
     persona.skipped_resource_counts = skipped
     persona.ingested_at = datetime.now(UTC)
     session.flush()
+    interpret_persona_imaging(session, persona)
     score_persona(session, persona)
 
 
@@ -483,6 +492,159 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
             ),
         )
     return entries
+
+
+# The env var naming the hosted LLM (Anthropic Claude) API key (AC-026). Unset, or
+# left as the placeholder form <your-llm-api-key>, means the LLM is not configured
+# (AC-027, NFR-009): scoring still completes, and the missing interpretation is
+# recorded rather than silently treated as a negative finding.
+LLM_API_KEY_ENV = "ANTHROPIC_API_KEY"
+
+# The field a DiagnosticReport entry's radiology report text is read from, when it
+# carries one.
+RADIOLOGY_REPORT_TEXT_FIELD = "conclusion"
+
+_IMAGING_SYSTEM_PROMPT = (
+    "You read one radiology report of the sacroiliac joints for axial spondyloarthritis "
+    "(axSpA). Reply with only a JSON object with these boolean keys: sacroiliitis, "
+    "iliac_side_only_sclerosis, erosions_present, bone_marrow_edema."
+)
+
+_IMAGING_FINDING_KEYS = (
+    "sacroiliitis",
+    "iliac_side_only_sclerosis",
+    "erosions_present",
+    "bone_marrow_edema",
+)
+
+
+def _configured_llm_api_key() -> str | None:
+    """The hosted LLM API key, or None when it is unset (AC-027)."""
+    return os.getenv(LLM_API_KEY_ENV) or None
+
+
+def _call_imaging_llm(api_key: str, report_text: str) -> dict[str, bool]:
+    """Ask the hosted LLM to read one radiology report's text for sacroiliitis and
+    erosion detail (AC-026).
+    """
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=api_key)
+    message = client.messages.create(
+        model="claude-3-5-haiku-latest",
+        max_tokens=200,
+        system=_IMAGING_SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": report_text}],
+    )
+    raw = "".join(block.text for block in message.content if getattr(block, "type", None) == "text")
+    parsed = json.loads(raw)
+    return {key: bool(parsed.get(key)) for key in _IMAGING_FINDING_KEYS}
+
+
+def _imaging_weighs_against_axspa(findings: dict[str, bool]) -> bool:
+    """Iliac-side-only sclerosis with no erosions (AC-028's example) favors osteitis
+    condensans ilii over axSpA, so it weighs against rather than for it.
+    """
+    return bool(findings.get("iliac_side_only_sclerosis")) and not findings.get("erosions_present")
+
+
+def _imaging_finding_description(findings: dict[str, bool]) -> str:
+    """The plain description one interpreted report's findings are shown under."""
+    parts = []
+    if findings.get("sacroiliitis"):
+        parts.append("sacroiliitis")
+    if findings.get("iliac_side_only_sclerosis"):
+        parts.append("iliac-side-only sclerosis")
+    parts.append("erosions present" if findings.get("erosions_present") else "no erosions")
+    if findings.get("bone_marrow_edema"):
+        parts.append("bone marrow edema")
+    return ", ".join(parts)
+
+
+def interpret_persona_imaging(session: Session, persona: Persona) -> list[ImagingFinding]:
+    """Interpret every one of the persona's ingested radiology reports with the
+    hosted LLM and persist the result linked to that report entry (AC-026). When no
+    LLM API key is configured, a placeholder row is stored instead, marked
+    unavailable, so the missing interpretation can be reported rather than silently
+    treated as a negative finding (AC-027, NFR-009). Scoring itself never depends on
+    this running first or succeeding.
+    """
+    api_key = _configured_llm_api_key()
+    reports = session.scalars(
+        select(FhirResource).where(
+            FhirResource.persona_id == persona.id,
+            FhirResource.resource_type == SUPPORTED_RESOURCE_TYPES["DiagnosticReport"],
+        )
+    ).all()
+    rows: list[ImagingFinding] = []
+    for report in reports:
+        report_text = report.data.get(RADIOLOGY_REPORT_TEXT_FIELD)
+        if not report_text:
+            continue
+        if api_key is None:
+            row = ImagingFinding(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                fhir_resource_id=report.id,
+                findings={},
+                llm_available=False,
+                cited_text=None,
+            )
+        else:
+            row = ImagingFinding(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                fhir_resource_id=report.id,
+                findings=_call_imaging_llm(api_key, report_text),
+                llm_available=True,
+                cited_text=report_text,
+            )
+        session.add(row)
+        rows.append(row)
+    session.flush()
+    return rows
+
+
+def imaging_evidence_against(session: Session, persona: Persona) -> list[TimelineEntry]:
+    """The persona's interpreted imaging findings that weigh against axSpA (AC-028),
+    for example iliac-side-only sclerosis with no erosions, as evidence-against
+    entries carrying the source report's date.
+    """
+    rows = session.execute(
+        select(ImagingFinding, FhirResource)
+        .join(FhirResource, ImagingFinding.fhir_resource_id == FhirResource.id)
+        .where(ImagingFinding.persona_id == persona.id, ImagingFinding.llm_available.is_(True))
+    ).all()
+    evidence: list[TimelineEntry] = []
+    for finding, report in rows:
+        if not _imaging_weighs_against_axspa(finding.findings):
+            continue
+        date_value = _record_date(report.data) or datetime.now(UTC)
+        evidence.append(
+            TimelineEntry(
+                date=date_value,
+                description=_imaging_finding_description(finding.findings),
+                provenance=ProvenanceTag.RECORD,
+            )
+        )
+    return evidence
+
+
+def missing_imaging_interpretation(session: Session, persona: Persona) -> bool:
+    """True when the persona has a radiology report whose imaging interpretation is
+    unavailable because no hosted LLM key was configured when it was processed
+    (AC-027), so scoring can report it rather than silently treat it as a negative
+    finding (NFR-009).
+    """
+    return (
+        session.scalars(
+            select(ImagingFinding).where(
+                ImagingFinding.persona_id == persona.id,
+                ImagingFinding.llm_available.is_(False),
+            )
+        ).first()
+        is not None
+    )
 
 
 def get_intake(session: Session, persona: Persona) -> IntakeResponse:
