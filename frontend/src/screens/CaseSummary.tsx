@@ -7,23 +7,13 @@ import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
 import { DataTable, DataForm, DataList } from "@/blocks";
+import { api } from "@/api/client";
 
 const { Button, Label, Select, Badge, Separator, Tabs, Stat, Empty } = UI;
 
 const { Check, ChevronRight, Clock, AlertCircle, CheckCircle } = Icons;
 
 const TIERS = ["Insufficient history", "Low", "Moderate", "High"];
-
-const CRITERIA = [
-  "Chronic back pain 3 months or longer, onset before age 45",
-  "Inflammatory back pain pattern (ASAS)",
-  "HLA-B27 positive",
-  "Sacroiliitis on imaging",
-  "Clear response to NSAIDs",
-  "Family history of spondyloarthritis",
-  "Elevated CRP or ESR",
-  "Enthesitis, dactylitis or uveitis",
-];
 
 const PERSONAS = [
   {
@@ -389,6 +379,8 @@ export default function Screen() {
   const [decisions, setDecisions] = React.useState({});
   const [outcomes, setOutcomes] = React.useState({});
   const [tierShift, setTierShift] = React.useState({});
+  const [criteria, setCriteria] = React.useState([]);
+  const [criteriaState, setCriteriaState] = React.useState("loading");
   const closeRef = React.useRef(null);
 
   const p = PERSONAS.find((x) => x.id === personaId);
@@ -401,6 +393,26 @@ export default function Screen() {
     setLoading(true);
     const t = setTimeout(() => setLoading(false), 420);
     return () => clearTimeout(t);
+  }, [personaId]);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    setCriteriaState("loading");
+    (async () => {
+      const { data, error } = await api.GET("/personas/{id}/case-summary", {
+        params: { path: { id: personaId } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setCriteriaState("error");
+        return;
+      }
+      setCriteria(data.criteria);
+      setCriteriaState("ready");
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [personaId]);
 
   React.useEffect(() => {
@@ -450,12 +462,16 @@ export default function Screen() {
       _raw: e,
     }));
 
-  const criteriaRows = CRITERIA.map((c, i) => ({
+  const criteriaRows = criteria.map((c, i) => ({
     id: String(i),
-    criterion: c,
-    status: p.criteria[i][0] ? "Met" : "Missing",
-    support: p.criteria[i][1],
+    criterion: c.name,
+    status: c.status === "met" ? "Met" : "Missing",
+    support: c.linkedEntries.length
+      ? c.linkedEntries.map((e) => e.description).join("; ")
+      : "No linked timeline entries",
+    linkedEntries: c.linkedEntries,
   }));
+  const criteriaMetCount = criteriaRows.filter((r) => r.status === "Met").length;
 
   const decList = decisions[personaId] || [];
   const outcome = outcomes[personaId];
@@ -655,7 +671,13 @@ export default function Screen() {
             />
             <Stat
               label="ASAS / SPARTAN criteria"
-              value={criteriaRows.filter((r) => r.status === "Met").length + " of 8 met"}
+              value={
+                criteriaState === "error"
+                  ? "could not load"
+                  : criteriaState === "loading"
+                    ? "loading..."
+                    : criteriaMetCount + " of " + criteriaRows.length + " met"
+              }
               hint="full met and missing list in the criteria tab"
             />
           </section>
@@ -785,34 +807,47 @@ export default function Screen() {
                     Criteria met and missing
                   </h2>
                   <p className="mb-4 mt-1 text-sm" style={{ color: brand.neutralColor }}>
-                    all eight criteria are listed, met or not. filter to compare, select a row to
-                    open its source entry.
+                    every recognised criterion is listed, met or missing, so none is silently
+                    omitted. each met criterion links to the timeline entries that satisfied it.
+                    filter to compare, select a row to open a linked entry.
                   </p>
-                  <DataTable
-                    columns={[
-                      { key: "criterion", label: "Criterion" },
-                      { key: "status", label: "Status" },
-                      { key: "support", label: "What it rests on" },
-                    ]}
-                    rows={criteriaRows}
-                    searchKeys={["criterion", "support"]}
-                    filterKey="status"
-                    pageSize={8}
-                    onRowClick={(r) => {
-                      const src = r.status === "Met" ? p.for[0] : null;
-                      setSource(
-                        src || {
-                          label: r.criterion,
-                          date: p.scored.replace("scored ", ""),
-                          prov: "Record",
-                          desc:
-                            "No source entry is attached, because this criterion is missing. " +
-                            r.support +
-                            ".",
-                        },
-                      );
-                    }}
-                  />
+                  {criteriaState === "error" ? (
+                    <p role="alert" className="text-sm">
+                      We could not load the ASAS/SPARTAN criteria for this case.
+                    </p>
+                  ) : (
+                    <DataTable
+                      columns={[
+                        { key: "criterion", label: "Criterion" },
+                        { key: "status", label: "Status" },
+                        { key: "support", label: "Linked timeline entries" },
+                      ]}
+                      rows={criteriaRows}
+                      state={criteriaState}
+                      emptyText="no recognised criteria were returned for this case."
+                      searchKeys={["criterion", "support"]}
+                      filterKey="status"
+                      pageSize={criteriaRows.length || 8}
+                      onRowClick={(r) => {
+                        const linked = r.linkedEntries || [];
+                        setSource(
+                          linked[0]
+                            ? {
+                                label: r.criterion,
+                                date: linked[0].date,
+                                prov: linked[0].provenance,
+                                desc: linked[0].description,
+                              }
+                            : {
+                                label: r.criterion,
+                                date: p.scored.replace("scored ", ""),
+                                prov: "Record",
+                                desc: "No timeline entries are linked, because this criterion is missing.",
+                              },
+                        );
+                      }}
+                    />
+                  )}
                 </section>
               ) : null}
 

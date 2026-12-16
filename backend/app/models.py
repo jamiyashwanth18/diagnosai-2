@@ -150,6 +150,25 @@ class ImagingFinding(Base):
     cited_text: Mapped[str | None] = mapped_column(String(2000), nullable=True)
 
 
+class CriteriaResult(Base):
+    """One recognised ASAS/SPARTAN criterion's evaluated result for a persona
+    (AC-016, AC-017): whether it is met or missing and, when met, the timeline
+    entries that satisfied it. Re-evaluated and replaced each time the rules engine
+    runs for the persona, so it always reflects the persona's current data.
+    """
+
+    __tablename__ = "criteria_results"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    criterion_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    # Each linked timeline entry, serialized as {date, description, provenance}; empty
+    # when the criterion is missing.
+    linked_entries: Mapped[list[dict]] = mapped_column(JSON, nullable=False, default=list)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskResult(Base):
     """The model's score for one persona's ingested data (AC-019), produced by the
     most recently trained model artifact and feeding into the combined risk tier.

@@ -1,0 +1,143 @@
+"""Unit tests for the ASAS/SPARTAN rules engine (US-007) in app/services.py."""
+
+from sqlalchemy.orm import Session
+
+from app import services
+from app.models import CriteriaResult, Persona
+from app.schemas import CriterionStatus
+
+
+def _persona(db_session: Session, id: str = "synth-hero-03") -> Persona:
+    return db_session.get(Persona, id)
+
+
+def _answer_all_asas_supportive(db_session: Session, persona: Persona) -> None:
+    services.save_intake_answer(
+        db_session, persona, "morning_stiffness_duration", "More than 60 minutes"
+    )
+    services.save_intake_answer(db_session, persona, "night_pain", "Yes")
+    services.save_intake_answer(db_session, persona, "exercise_response", "Yes")
+    services.save_intake_answer(db_session, persona, "nsaid_response", "Marked relief")
+    services.save_intake_answer(db_session, persona, "alternating_buttock_pain", "Yes")
+    services.save_intake_answer(db_session, persona, "family_history", "Father has axSpA")
+    services.save_intake_answer(db_session, persona, "body_map", "Lower back and both buttocks")
+
+
+def test_ac016_met_criteria_are_recorded_linked_to_their_timeline_entries(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session)
+    _answer_all_asas_supportive(db_session, persona)
+
+    criteria = services.evaluate_criteria(db_session, persona)
+
+    by_name = {c.name: c for c in criteria}
+    for name in (
+        services.INFLAMMATORY_BACK_PAIN_PATTERN,
+        services.NSAID_RESPONSE,
+        services.FAMILY_HISTORY,
+        services.ALTERNATING_BUTTOCK_PAIN,
+    ):
+        assert by_name[name].status == CriterionStatus.MET
+        assert by_name[name].linked_entries
+        for entry in by_name[name].linked_entries:
+            assert entry.description
+            assert entry.date is not None
+
+
+def test_ac016_criteria_results_are_persisted(db_session: Session) -> None:
+    persona = _persona(db_session)
+    _answer_all_asas_supportive(db_session, persona)
+
+    services.evaluate_criteria(db_session, persona)
+
+    rows = db_session.query(CriteriaResult).filter_by(persona_id=persona.id).all()
+    assert {row.criterion_name for row in rows} == set(services.CRITERIA_NAMES)
+    met_row = next(r for r in rows if r.criterion_name == services.NSAID_RESPONSE)
+    assert met_row.status == "met"
+    assert met_row.linked_entries
+
+
+def test_ac017_the_full_recognised_set_always_appears_with_an_explicit_status(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session)
+    # No intake answers at all: every criterion must still appear, all missing.
+
+    criteria = services.evaluate_criteria(db_session, persona)
+
+    assert {c.name for c in criteria} == set(services.CRITERIA_NAMES)
+    assert all(c.status == CriterionStatus.MISSING for c in criteria)
+    assert all(c.linked_entries == [] for c in criteria)
+
+
+def test_ac017_imaging_and_laboratory_criteria_are_explicitly_missing(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session)
+    _answer_all_asas_supportive(db_session, persona)
+
+    criteria = services.evaluate_criteria(db_session, persona)
+
+    by_name = {c.name: c for c in criteria}
+    assert by_name[services.IMAGING_EVIDENCE].status == CriterionStatus.MISSING
+    assert by_name[services.LABORATORY_EVIDENCE].status == CriterionStatus.MISSING
+
+
+def test_ac017_partially_answered_intake_leaves_some_criteria_explicitly_missing(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session, "synth-hero-04")
+    services.save_intake_answer(
+        db_session, persona, "morning_stiffness_duration", "More than 60 minutes"
+    )
+    services.save_intake_answer(db_session, persona, "night_pain", "Yes")
+    services.save_intake_answer(db_session, persona, "exercise_response", "Yes")
+    services.save_intake_answer(db_session, persona, "nsaid_response", "Marked relief")
+    # alternating_buttock_pain, family_history and body_map are left unanswered.
+
+    criteria = services.evaluate_criteria(db_session, persona)
+
+    by_name = {c.name: c for c in criteria}
+    assert by_name[services.INFLAMMATORY_BACK_PAIN_PATTERN].status == CriterionStatus.MET
+    assert by_name[services.NSAID_RESPONSE].status == CriterionStatus.MET
+    assert by_name[services.ALTERNATING_BUTTOCK_PAIN].status == CriterionStatus.MISSING
+    assert by_name[services.FAMILY_HISTORY].status == CriterionStatus.MISSING
+
+
+def test_ac016_a_no_answer_to_family_history_does_not_count_as_met(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session)
+    services.save_intake_answer(db_session, persona, "family_history", "No")
+
+    criteria = services.evaluate_criteria(db_session, persona)
+
+    by_name = {c.name: c for c in criteria}
+    assert by_name[services.FAMILY_HISTORY].status == CriterionStatus.MISSING
+
+
+def test_ac016_repeated_evaluation_returns_the_same_met_and_missing_split(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session)
+    _answer_all_asas_supportive(db_session, persona)
+
+    first = services.evaluate_criteria(db_session, persona)
+    second = services.evaluate_criteria(db_session, persona)
+
+    first_by_name = {c.name: c.status for c in first}
+    second_by_name = {c.name: c.status for c in second}
+    assert first_by_name == second_by_name
+    rows = db_session.query(CriteriaResult).filter_by(persona_id=persona.id).all()
+    assert len(rows) == len(services.CRITERIA_NAMES)
+
+
+def test_ac017_get_case_summary_returns_every_recognised_criterion(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert {c.name for c in result.criteria} == set(services.CRITERIA_NAMES)

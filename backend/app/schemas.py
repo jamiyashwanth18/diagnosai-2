@@ -215,3 +215,30 @@ class IntakeSubmitResponse(ApiModel):
 
     completed: bool
     added_entries: int
+
+
+class CriterionStatus(StrEnum):
+    """Whether a recognised ASAS/SPARTAN criterion is met or missing for a persona
+    (AC-017): every recognised criterion carries one of these, never neither.
+    """
+
+    MET = "met"
+    MISSING = "missing"
+
+
+class CriterionResult(ApiModel):
+    """One recognised ASAS/SPARTAN criterion's result (AC-016, AC-017): its name, whether
+    it is met or missing, and, when met, the timeline entries that satisfied it.
+    """
+
+    name: str
+    status: CriterionStatus
+    linked_entries: list[TimelineEntry] = []
+
+
+class CaseSummaryResponse(ApiModel):
+    """What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN
+    criterion set, each marked explicitly met or missing (AC-016, AC-017).
+    """
+
+    criteria: list[CriterionResult]

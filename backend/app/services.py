@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import joblib
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 from xgboost import XGBClassifier
 
@@ -25,6 +25,7 @@ from app.errors import (
     MODEL_NOT_TRAINED,
 )
 from app.models import (
+    CriteriaResult,
     FhirResource,
     ImagingFinding,
     IntakeAnswer,
@@ -35,6 +36,9 @@ from app.models import (
 )
 from app.models import Session as SessionModel
 from app.schemas import (
+    CaseSummaryResponse,
+    CriterionResult,
+    CriterionStatus,
     IntakeAnswerResponse,
     IntakeOption,
     IntakeQuestion,
@@ -800,6 +804,149 @@ def _persona_feature_vector(session: Session, persona: Persona) -> list[float]:
     ).all()
     counts = dict(rows)
     return [float(counts.get(label, 0)) for label in FEATURE_COLUMNS]
+
+
+# The recognised ASAS/SPARTAN criteria this rules engine evaluates (AC-017): every
+# one of these always appears in a persona's case summary, each explicitly met or
+# missing, so none is ever silently omitted.
+INFLAMMATORY_BACK_PAIN_PATTERN = "Inflammatory back pain pattern"
+NSAID_RESPONSE = "NSAID response"
+FAMILY_HISTORY = "Family history"
+ALTERNATING_BUTTOCK_PAIN = "Alternating buttock pain"
+IMAGING_EVIDENCE = "Imaging evidence"
+LABORATORY_EVIDENCE = "Laboratory evidence"
+
+CRITERIA_NAMES: list[str] = [
+    INFLAMMATORY_BACK_PAIN_PATTERN,
+    NSAID_RESPONSE,
+    FAMILY_HISTORY,
+    ALTERNATING_BUTTOCK_PAIN,
+    IMAGING_EVIDENCE,
+    LABORATORY_EVIDENCE,
+]
+
+
+def _qualifies_morning_stiffness(value: str) -> bool:
+    """30 minutes or more of morning stiffness is the inflammatory-range answer
+    (the "30 to 60 minutes" and "More than 60 minutes" options)."""
+    return "60 minutes" in value.lower()
+
+
+def _qualifies_yes(value: str) -> bool:
+    return value.strip().lower() == "yes"
+
+
+def _qualifies_nsaid_relief(value: str) -> bool:
+    return "marked" in value.lower()
+
+
+def _qualifies_family_history(value: str) -> bool:
+    """Any answer naming a relative or condition counts; "no" and "not sure" don't."""
+    return value.strip().lower() not in {"", "no", "not sure"}
+
+
+def _intake_timeline_entry(question_key: str, answer: IntakeAnswer) -> TimelineEntry:
+    """The timeline entry an answered intake question contributes (matching the
+    description submit_intake tags onto the timeline), whether or not intake has
+    been submitted yet, so a criterion can link to it as soon as it is answered.
+    """
+    question = _INTAKE_QUESTIONS_BY_KEY.get(question_key)
+    prompt = question.prompt if question is not None else question_key
+    return TimelineEntry(
+        date=answer.answered_at,
+        description=f"{prompt}: {answer.answer_value}",
+        provenance=ProvenanceTag.YOU_TOLD_US,
+    )
+
+
+def evaluate_criteria(session: Session, persona: Persona) -> list[CriterionResult]:
+    """Evaluate the recognised ASAS/SPARTAN criteria against the persona's intake
+    answers, recording each met criterion linked to the timeline entries that
+    satisfied it (AC-016), and explicitly marking every other recognised criterion
+    missing so none is silently omitted (AC-017).
+    """
+    rows = session.scalars(select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)).all()
+    answers = {row.question_key: row for row in rows}
+
+    linked_entries: dict[str, list[TimelineEntry]] = {name: [] for name in CRITERIA_NAMES}
+
+    stiffness = answers.get("morning_stiffness_duration")
+    night_pain = answers.get("night_pain")
+    exercise = answers.get("exercise_response")
+    if (
+        stiffness is not None
+        and _qualifies_morning_stiffness(stiffness.answer_value)
+        and night_pain is not None
+        and _qualifies_yes(night_pain.answer_value)
+        and exercise is not None
+        and _qualifies_yes(exercise.answer_value)
+    ):
+        linked_entries[INFLAMMATORY_BACK_PAIN_PATTERN] = [
+            _intake_timeline_entry("morning_stiffness_duration", stiffness),
+            _intake_timeline_entry("night_pain", night_pain),
+            _intake_timeline_entry("exercise_response", exercise),
+        ]
+
+    nsaid = answers.get("nsaid_response")
+    if nsaid is not None and _qualifies_nsaid_relief(nsaid.answer_value):
+        linked_entries[NSAID_RESPONSE] = [_intake_timeline_entry("nsaid_response", nsaid)]
+
+    family = answers.get("family_history")
+    if family is not None and _qualifies_family_history(family.answer_value):
+        linked_entries[FAMILY_HISTORY] = [_intake_timeline_entry("family_history", family)]
+
+    buttock = answers.get("alternating_buttock_pain")
+    if buttock is not None and _qualifies_yes(buttock.answer_value):
+        linked_entries[ALTERNATING_BUTTOCK_PAIN] = [
+            _intake_timeline_entry("alternating_buttock_pain", buttock)
+        ]
+
+    # Imaging (sacroiliitis on X-ray/MRI) and laboratory (HLA-B27, elevated CRP)
+    # evidence have no extraction source in this rules engine yet; they are always
+    # reported missing rather than silently dropped (AC-017).
+
+    criteria = [
+        CriterionResult(
+            name=name,
+            status=CriterionStatus.MET if linked_entries[name] else CriterionStatus.MISSING,
+            linked_entries=linked_entries[name],
+        )
+        for name in CRITERIA_NAMES
+    ]
+    _record_criteria_results(session, persona, criteria)
+    return criteria
+
+
+def _record_criteria_results(
+    session: Session, persona: Persona, criteria: list[CriterionResult]
+) -> None:
+    """Persist the freshly evaluated criteria (AC-016), replacing whatever this
+    persona's rules engine run had previously recorded.
+    """
+    session.execute(delete(CriteriaResult).where(CriteriaResult.persona_id == persona.id))
+    now = datetime.now(UTC)
+    for criterion in criteria:
+        session.add(
+            CriteriaResult(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                criterion_name=criterion.name,
+                status=criterion.status.value,
+                linked_entries=[
+                    entry.model_dump(mode="json") for entry in criterion.linked_entries
+                ],
+                evaluated_at=now,
+            )
+        )
+    session.flush()
+
+
+def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
+    """The clinician one-page summary of the persona's recognised ASAS/SPARTAN
+    criteria, each marked explicitly met or missing and, when met, linked to the
+    timeline entries that satisfied it (AC-016, AC-017).
+    """
+    return CaseSummaryResponse(criteria=evaluate_criteria(session, persona))
 
 
 def score_persona(session: Session, persona: Persona) -> RiskResult:

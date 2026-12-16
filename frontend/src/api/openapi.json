@@ -527,6 +527,60 @@
         }
       }
     },
+    "/personas/{id}/case-summary": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Case Summary",
+        "description": "The clinician one-page summary of the persona's recognised ASAS/SPARTAN\ncriteria, each marked explicitly met or missing and, when met, linked to the\ntimeline entries that satisfied it (AC-016, AC-017).",
+        "operationId": "get_case_summary_personas__id__case_summary_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CaseSummaryResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/model/train": {
       "post": {
         "tags": [
@@ -600,6 +654,58 @@
   },
   "components": {
     "schemas": {
+      "CaseSummaryResponse": {
+        "properties": {
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionResult"
+            },
+            "type": "array",
+            "title": "Criteria"
+          }
+        },
+        "type": "object",
+        "required": [
+          "criteria"
+        ],
+        "title": "CaseSummaryResponse",
+        "description": "What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN\ncriterion set, each marked explicitly met or missing (AC-016, AC-017)."
+      },
+      "CriterionResult": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "status": {
+            "$ref": "#/components/schemas/CriterionStatus"
+          },
+          "linkedEntries": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Linkedentries",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "status"
+        ],
+        "title": "CriterionResult",
+        "description": "One recognised ASAS/SPARTAN criterion's result (AC-016, AC-017): its name, whether\nit is met or missing, and, when met, the timeline entries that satisfied it."
+      },
+      "CriterionStatus": {
+        "type": "string",
+        "enum": [
+          "met",
+          "missing"
+        ],
+        "title": "CriterionStatus",
+        "description": "Whether a recognised ASAS/SPARTAN criterion is met or missing for a persona\n(AC-017): every recognised criterion carries one of these, never neither."
+      },
       "CurrentUser": {
         "properties": {
           "id": {
