@@ -538,10 +538,13 @@ def _call_imaging_llm(api_key: str, report_text: str) -> dict[str, bool]:
 def interpret_persona_imaging(session: Session, persona: Persona) -> list[ImagingFinding]:
     """Interpret every one of the persona's ingested radiology reports with the
     hosted LLM and persist the result linked to that report entry (AC-026). When no
-    LLM API key is configured, a placeholder row is stored instead, marked
-    unavailable, so the missing interpretation can be reported rather than silently
-    treated as a negative finding (AC-027, NFR-009). Scoring itself never depends on
-    this running first or succeeding.
+    LLM API key is configured, or the hosted LLM call itself fails (an invalid key,
+    the service being unreachable, and so on), a placeholder row is stored instead,
+    marked unavailable, so the missing interpretation can be reported rather than
+    silently treated as a negative finding (AC-027, NFR-009) and, crucially, so
+    ingest and scoring still complete rather than failing the whole request over a
+    hosted dependency this pipeline does not control. Scoring itself never depends
+    on this running first or succeeding.
     """
     api_key = _configured_llm_api_key()
     reports = session.scalars(
@@ -555,24 +558,32 @@ def interpret_persona_imaging(session: Session, persona: Persona) -> list[Imagin
         report_text = report.data.get(RADIOLOGY_REPORT_TEXT_FIELD)
         if not report_text:
             continue
-        if api_key is None:
-            row = ImagingFinding(
-                id=str(uuid4()),
-                persona_id=persona.id,
-                fhir_resource_id=report.id,
-                findings={},
-                llm_available=False,
-                cited_text=None,
-            )
-        else:
-            row = ImagingFinding(
-                id=str(uuid4()),
-                persona_id=persona.id,
-                fhir_resource_id=report.id,
-                findings=_call_imaging_llm(api_key, report_text),
-                llm_available=True,
-                cited_text=report_text,
-            )
+        findings: dict[str, bool] = {}
+        llm_available = False
+        cited_text: str | None = None
+        if api_key is not None:
+            try:
+                findings = _call_imaging_llm(api_key, report_text)
+                llm_available = True
+                cited_text = report_text
+            except Exception:
+                # The hosted LLM call failed for reasons this pipeline does not
+                # control (an invalid or expired key, the service being
+                # unreachable, rate limiting, and so on). Treat it exactly like no
+                # key being configured at all (AC-027, NFR-009): ingest and
+                # scoring still complete, and the missing interpretation is
+                # reported rather than silently treated as a negative finding.
+                findings = {}
+                llm_available = False
+                cited_text = None
+        row = ImagingFinding(
+            id=str(uuid4()),
+            persona_id=persona.id,
+            fhir_resource_id=report.id,
+            findings=findings,
+            llm_available=llm_available,
+            cited_text=cited_text,
+        )
         session.add(row)
         rows.append(row)
     session.flush()

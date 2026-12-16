@@ -13,7 +13,9 @@ story), so there is nothing to configure here until that logic exists.
 # The recognised ASAS/SPARTAN criteria this rules engine evaluates (AC-017): every
 # one of these always appears in a persona's case summary, each explicitly met or
 # missing, so none is ever silently omitted.
-INFLAMMATORY_BACK_PAIN_PATTERN = "Inflammatory back pain pattern"
+INFLAMMATORY_BACK_PAIN_PATTERN = (
+    "Inflammatory back pain pattern (morning stiffness, night pain, exercise response)"
+)
 NSAID_RESPONSE = "NSAID response"
 FAMILY_HISTORY = "Family history"
 ALTERNATING_BUTTOCK_PAIN = "Alternating buttock pain"
