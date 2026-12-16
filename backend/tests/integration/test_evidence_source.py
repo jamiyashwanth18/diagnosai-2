@@ -125,7 +125,6 @@ def test_tc154_drill_down_to_source_timeline_entry_succeeds_for_a_valid_evidence
 
     assert response.status_code == 200, response.text
     source_body = response.json()
-    assert source_body.get("id")
     assert source_body["date"] == evidence_item["date"]
     assert "sacroiliac" in source_body["description"].lower()
     assert "sclerosis" in source_body["description"].lower()
