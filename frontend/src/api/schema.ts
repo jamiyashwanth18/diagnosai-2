@@ -316,6 +316,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/workup-outcome": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record Workup Outcome
+         * @description Record the post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona
+         *     (AC-046): a negative outcome lowers the combined risk tier to reflect it and
+         *     generates the plain, non-alarming update now available on the patient side
+         *     (AC-047). Raises PERSONA_NOT_FOUND when the persona does not exist.
+         */
+        post: operations["record_workup_outcome_personas__id__workup_outcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/personas/{id}/decision": {
         parameters: {
             query?: never;
@@ -886,6 +909,40 @@ export interface components {
             /** Reachablehistorymonths */
             reachableHistoryMonths: number;
         };
+        /**
+         * WorkupOutcomeRequest
+         * @description POST /personas/{id}/workup-outcome: the post-workup outcome and the clinical
+         *     detail behind it (AC-046), for example which of HLA-B27, CRP and MRI came back
+         *     negative.
+         */
+        WorkupOutcomeRequest: {
+            outcome: components["schemas"]["WorkupOutcomeValue"];
+            /** Details */
+            details?: string | null;
+        };
+        /**
+         * WorkupOutcomeResponse
+         * @description What POST /personas/{id}/workup-outcome returns once the outcome is saved
+         *     (AC-046): the outcome recorded, the persona's risk tier after it is applied (a
+         *     negative outcome lowers the tier), and the plain, non-alarming update now
+         *     available on the patient side reflecting that outcome (AC-047).
+         */
+        WorkupOutcomeResponse: {
+            /** Saved */
+            saved: boolean;
+            outcome: components["schemas"]["WorkupOutcomeValue"];
+            riskTier: components["schemas"]["RiskTier"];
+            /** Patientupdate */
+            patientUpdate: string;
+        };
+        /**
+         * WorkupOutcomeValue
+         * @description The post-workup outcome a clinician records for a flagged patient (AC-046):
+         *     the confirmatory workup (HLA-B27, CRP, MRI) came back negative or positive for
+         *     axSpA.
+         * @enum {string}
+         */
+        WorkupOutcomeValue: "negative" | "positive";
     };
     responses: never;
     parameters: never;
@@ -1500,6 +1557,55 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    record_workup_outcome_personas__id__workup_outcome_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkupOutcomeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkupOutcomeResponse"];
+                };
             };
             /** @description Sign in first. */
             401: {

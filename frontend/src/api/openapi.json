@@ -761,6 +761,70 @@
         }
       }
     },
+    "/personas/{id}/workup-outcome": {
+      "post": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Record Workup Outcome",
+        "description": "Record the post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona\n(AC-046): a negative outcome lowers the combined risk tier to reflect it and\ngenerates the plain, non-alarming update now available on the patient side\n(AC-047). Raises PERSONA_NOT_FOUND when the persona does not exist.",
+        "operationId": "record_workup_outcome_personas__id__workup_outcome_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkupOutcomeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkupOutcomeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/personas/{id}/decision": {
       "post": {
         "tags": [
@@ -1848,6 +1912,66 @@
         ],
         "title": "WorklistRow",
         "description": "One patient's row on the clinician worklist (AC-036): its combined risk tier, a\none-line reason for that tier, and how many months of history are reachable for\nthem. A row whose patient is in the Insufficient history state always carries that\ntier and never Low (AC-037)."
+      },
+      "WorkupOutcomeRequest": {
+        "properties": {
+          "outcome": {
+            "$ref": "#/components/schemas/WorkupOutcomeValue"
+          },
+          "details": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "outcome"
+        ],
+        "title": "WorkupOutcomeRequest",
+        "description": "POST /personas/{id}/workup-outcome: the post-workup outcome and the clinical\ndetail behind it (AC-046), for example which of HLA-B27, CRP and MRI came back\nnegative."
+      },
+      "WorkupOutcomeResponse": {
+        "properties": {
+          "saved": {
+            "type": "boolean",
+            "title": "Saved"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/WorkupOutcomeValue"
+          },
+          "riskTier": {
+            "$ref": "#/components/schemas/RiskTier"
+          },
+          "patientUpdate": {
+            "type": "string",
+            "title": "Patientupdate"
+          }
+        },
+        "type": "object",
+        "required": [
+          "saved",
+          "outcome",
+          "riskTier",
+          "patientUpdate"
+        ],
+        "title": "WorkupOutcomeResponse",
+        "description": "What POST /personas/{id}/workup-outcome returns once the outcome is saved\n(AC-046): the outcome recorded, the persona's risk tier after it is applied (a\nnegative outcome lowers the tier), and the plain, non-alarming update now\navailable on the patient side reflecting that outcome (AC-047)."
+      },
+      "WorkupOutcomeValue": {
+        "type": "string",
+        "enum": [
+          "negative",
+          "positive"
+        ],
+        "title": "WorkupOutcomeValue",
+        "description": "The post-workup outcome a clinician records for a flagged patient (AC-046):\nthe confirmatory workup (HLA-B27, CRP, MRI) came back negative or positive for\naxSpA."
       }
     },
     "securitySchemes": {

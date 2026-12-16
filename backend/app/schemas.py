@@ -390,6 +390,39 @@ class ShareResponse(ApiModel):
     qr_png_url: str
 
 
+class WorkupOutcomeValue(StrEnum):
+    """The post-workup outcome a clinician records for a flagged patient (AC-046):
+    the confirmatory workup (HLA-B27, CRP, MRI) came back negative or positive for
+    axSpA.
+    """
+
+    NEGATIVE = "negative"
+    POSITIVE = "positive"
+
+
+class WorkupOutcomeRequest(ApiModel):
+    """POST /personas/{id}/workup-outcome: the post-workup outcome and the clinical
+    detail behind it (AC-046), for example which of HLA-B27, CRP and MRI came back
+    negative.
+    """
+
+    outcome: WorkupOutcomeValue
+    details: str | None = None
+
+
+class WorkupOutcomeResponse(ApiModel):
+    """What POST /personas/{id}/workup-outcome returns once the outcome is saved
+    (AC-046): the outcome recorded, the persona's risk tier after it is applied (a
+    negative outcome lowers the tier), and the plain, non-alarming update now
+    available on the patient side reflecting that outcome (AC-047).
+    """
+
+    saved: bool
+    outcome: WorkupOutcomeValue
+    risk_tier: RiskTier
+    patient_update: str
+
+
 class VisitPrepResponse(ApiModel):
     """What GET /personas/{id}/visit-prep returns: a plain-language account of the
     patient's timeline, the patterns worth raising with the clinician, and suggested

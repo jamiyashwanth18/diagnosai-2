@@ -356,27 +356,26 @@ const OUTCOME_FIELDS = [
     label: "Workup outcome",
     type: "select",
     required: true,
-    options: [
-      "Negative, axSpA ruled out",
-      "Positive, axSpA confirmed",
-      "Inconclusive, repeat imaging",
-    ],
+    options: ["Negative, axSpA ruled out", "Positive, axSpA confirmed"],
   },
   {
     key: "details",
     label: "What was done",
     type: "textarea",
-    required: true,
+    required: false,
     placeholder: "hla-b27, crp, mri sacroiliac joints",
   },
-  {
-    key: "patient_update_text",
-    label: "What the patient will read",
-    type: "textarea",
-    required: true,
-    placeholder: "plain words, no score, no alarm",
-  },
 ];
+
+const OUTCOME_VALUE_BY_LABEL = {
+  "Negative, axSpA ruled out": "negative",
+  "Positive, axSpA confirmed": "positive",
+};
+
+const OUTCOME_LABEL_BY_VALUE = {
+  negative: "Negative, axSpA ruled out",
+  positive: "Positive, axSpA confirmed",
+};
 
 const rgba = (hex, a) => {
   const n = parseInt(hex.slice(1), 16);
@@ -410,6 +409,7 @@ export default function Screen() {
   const [suggestedWorkup, setSuggestedWorkup] = React.useState([]);
   const [savedDecision, setSavedDecision] = React.useState(null);
   const [decisionError, setDecisionError] = React.useState(false);
+  const [outcomeError, setOutcomeError] = React.useState(false);
   const closeRef = React.useRef(null);
 
   const p = PERSONAS.find((x) => x.id === personaId);
@@ -501,12 +501,27 @@ export default function Screen() {
     });
   };
 
-  const saveOutcome = (v) => {
-    setOutcomes((s) => ({ ...s, [personaId]: { ...v, when: now() } }));
-    if (v.outcome && v.outcome.indexOf("Negative") === 0)
-      setTierShift((s) => ({ ...s, [personaId]: "Low" }));
-    if (v.outcome && v.outcome.indexOf("Positive") === 0)
-      setTierShift((s) => ({ ...s, [personaId]: "High" }));
+  const saveOutcome = async (v) => {
+    setOutcomeError(false);
+    const outcomeValue = OUTCOME_VALUE_BY_LABEL[v.outcome] || v.outcome;
+    const { data, error } = await api.POST("/personas/{id}/workup-outcome", {
+      params: { path: { id: personaId } },
+      body: { outcome: outcomeValue, details: v.details || null },
+    });
+    if (error || !data) {
+      setOutcomeError(true);
+      return;
+    }
+    setOutcomes((s) => ({
+      ...s,
+      [personaId]: {
+        outcome: OUTCOME_LABEL_BY_VALUE[data.outcome] || data.outcome,
+        details: v.details,
+        patientUpdate: data.patientUpdate,
+        when: now(),
+      },
+    }));
+    setTierShift((s) => ({ ...s, [personaId]: data.riskTier }));
   };
 
   const panel = { backgroundColor: rgba(ink, 0.06), borderRadius: brand.radius };
@@ -1065,17 +1080,22 @@ export default function Screen() {
                       successMessage="outcome saved. the tier above reflects it."
                       onSubmit={saveOutcome}
                     />
+                    {outcomeError ? (
+                      <p role="alert" className="mt-4 text-sm">
+                        We could not save the post-workup outcome for this case.
+                      </p>
+                    ) : null}
                     {outcome ? (
                       <div className="atr-rise mt-6 p-5" style={panel}>
                         <p className="text-base font-semibold">{outcome.outcome}</p>
-                        <p className="mt-2 text-base leading-relaxed">{outcome.details}</p>
+                        {outcome.details ? (
+                          <p className="mt-2 text-base leading-relaxed">{outcome.details}</p>
+                        ) : null}
                         <Separator className="my-4" />
                         <p className="text-sm" style={{ color: brand.neutralColor }}>
                           what the patient will read
                         </p>
-                        <p className="mt-1 text-base leading-relaxed">
-                          {outcome.patient_update_text}
-                        </p>
+                        <p className="mt-1 text-base leading-relaxed">{outcome.patientUpdate}</p>
                         <p className="mt-3 text-sm" style={{ color: brand.neutralColor }}>
                           recorded {outcome.when}, tier now {tier.toLowerCase()}
                         </p>

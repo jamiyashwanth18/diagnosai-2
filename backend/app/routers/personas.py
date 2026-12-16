@@ -45,6 +45,8 @@ from app.schemas import (
     SkippedResourceCount,
     TimelineResponse,
     VisitPrepResponse,
+    WorkupOutcomeRequest,
+    WorkupOutcomeResponse,
 )
 from app.services import get_case_summary as run_get_case_summary
 from app.services import get_evidence_source as run_get_evidence_source
@@ -53,6 +55,7 @@ from app.services import get_timeline, ingest_summary
 from app.services import get_visit_prep as run_get_visit_prep
 from app.services import ingest_persona as run_ingest_persona
 from app.services import record_decision as run_record_decision
+from app.services import record_workup_outcome as run_record_workup_outcome
 from app.services import save_intake_answer as run_save_intake_answer
 from app.services import share_case as run_share_case
 from app.services import submit_intake as run_submit_intake
@@ -263,6 +266,23 @@ def share_persona(id: str, session: Annotated[Session, Depends(get_db)]) -> Shar
     """
     persona = _get_persona(session, id)
     result = run_share_case(session, persona)
+    session.commit()
+    return result
+
+
+@router.post("/{id}/workup-outcome", responses=_ERROR_RESPONSES)
+def record_workup_outcome(
+    id: str,
+    body: WorkupOutcomeRequest,
+    session: Annotated[Session, Depends(get_db)],
+) -> WorkupOutcomeResponse:
+    """Record the post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona
+    (AC-046): a negative outcome lowers the combined risk tier to reflect it and
+    generates the plain, non-alarming update now available on the patient side
+    (AC-047). Raises PERSONA_NOT_FOUND when the persona does not exist.
+    """
+    persona = _get_persona(session, id)
+    result = run_record_workup_outcome(session, persona, body.outcome, body.details)
     session.commit()
     return result
 

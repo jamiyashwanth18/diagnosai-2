@@ -699,6 +699,128 @@ describe("Case Summary: clinician decision capture", () => {
   });
 });
 
+describe("Case Summary: post-workup outcome", () => {
+  it("[AC-046] records a negative outcome and lowers the risk tier to reflect it", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        saved: true,
+        outcome: "negative",
+        riskTier: "Low",
+        patientUpdate:
+          "Your recent tests came back reassuring, and your care team has updated your record.",
+      }),
+    );
+
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText("now: high")).toBeInTheDocument();
+    });
+
+    await userEvent.selectOptions(
+      screen.getByLabelText(/Workup outcome/),
+      "Negative, axSpA ruled out",
+    );
+    await userEvent.type(
+      screen.getByLabelText(/What was done/),
+      "HLA-B27, CRP and MRI all negative.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save outcome" }));
+
+    await waitFor(() => {
+      expect(vi.mocked(api.POST)).toHaveBeenCalledWith("/personas/{id}/workup-outcome", {
+        params: { path: { id: "synth-hero-02" } },
+        body: { outcome: "negative", details: "HLA-B27, CRP and MRI all negative." },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("now: low")).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-047] shows the plain, non-alarming patient-side update once the outcome is saved", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        saved: true,
+        outcome: "negative",
+        riskTier: "Low",
+        patientUpdate:
+          "Your recent tests came back reassuring, and your care team has updated your record.",
+      }),
+    );
+
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+    await userEvent.selectOptions(
+      screen.getByLabelText(/Workup outcome/),
+      "Negative, axSpA ruled out",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save outcome" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("what the patient will read")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(
+        "Your recent tests came back reassuring, and your care team has updated your record.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-046] shows an error when the post-workup outcome cannot be saved", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(apiError({ detail: "Persona not found." }, 404));
+
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+    await userEvent.selectOptions(
+      screen.getByLabelText(/Workup outcome/),
+      "Positive, axSpA confirmed",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save outcome" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("We could not save the post-workup outcome for this case."),
+      ).toBeInTheDocument();
+    });
+  });
+});
+
 describe("Case Summary: shared case link routing", () => {
   it("[AC-034] opening a shared case link lands on the clinician case view for that patient", async () => {
     vi.mocked(api.GET).mockResolvedValue(apiOk({ criteria: [], riskTier: "Low" }));

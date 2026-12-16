@@ -41,6 +41,7 @@ from app.models import (
     ModelArtifact,
     Persona,
     RiskResult,
+    WorkupOutcome,
 )
 from app.models import EvidenceItem as EvidenceItemRow
 from app.models import Session as SessionModel
@@ -73,6 +74,8 @@ from app.schemas import (
     VisitPrepResponse,
     WorklistResponse,
     WorklistRow,
+    WorkupOutcomeResponse,
+    WorkupOutcomeValue,
 )
 
 SERVICES = {
@@ -1251,6 +1254,115 @@ def _combine_risk_tier(
     return RiskTier.LOW
 
 
+# Lowering the tier one step on a confirmed-negative post-workup outcome (AC-046):
+# the flag proved unfounded, so the tier is corrected down rather than reset to Low
+# outright, which would overstate what the negative workup actually rules out.
+# Insufficient history is not a risk level, so a negative outcome leaves it as is.
+_TIER_DOWNGRADE: dict[RiskTier, RiskTier] = {
+    RiskTier.HIGH: RiskTier.MODERATE,
+    RiskTier.MODERATE: RiskTier.LOW,
+    RiskTier.LOW: RiskTier.LOW,
+    RiskTier.INSUFFICIENT_HISTORY: RiskTier.INSUFFICIENT_HISTORY,
+}
+
+# A plain, non-alarming update for the patient side reflecting a recorded outcome
+# (AC-047): no clinical jargon, no risk language, and no claim of a diagnosis either
+# way.
+_WORKUP_OUTCOME_PATIENT_UPDATE: dict[WorkupOutcomeValue, str] = {
+    WorkupOutcomeValue.NEGATIVE: (
+        "Good news: your recent follow-up workup came back negative, and your care "
+        "team has updated your case to reflect that."
+    ),
+    WorkupOutcomeValue.POSITIVE: (
+        "Your recent follow-up workup has been reviewed, and your care team will "
+        "discuss the results and next steps with you at your visit."
+    ),
+}
+
+
+def _latest_workup_outcome(session: Session, persona: Persona) -> WorkupOutcome | None:
+    """The persona's most recently recorded post-workup outcome, if any (AC-046)."""
+    return session.scalars(
+        select(WorkupOutcome)
+        .where(WorkupOutcome.persona_id == persona.id)
+        .order_by(WorkupOutcome.recorded_at.desc())
+    ).first()
+
+
+def _apply_workup_outcome_downgrade(tier: RiskTier, outcome: WorkupOutcome | None) -> RiskTier:
+    """A recorded negative post-workup outcome lowers the tier one step to correct a
+    flag that proved unfounded (AC-046); a positive outcome, or no outcome recorded
+    yet, leaves the tier exactly as computed.
+    """
+    if outcome is not None and outcome.outcome == WorkupOutcomeValue.NEGATIVE.value:
+        return _TIER_DOWNGRADE[tier]
+    return tier
+
+
+def _current_risk_tier(session: Session, persona: Persona, *, intake_complete: bool) -> RiskTier:
+    """The persona's combined risk tier (AC-020), the same computation the case
+    summary and worklist use, shared with workup-outcome recording so a freshly
+    recorded outcome is downgraded from the tier that was actually in effect.
+    """
+    risk_result = _latest_risk_result(session, persona)
+    model_score = risk_result.model_score if risk_result is not None else None
+    criteria = evaluate_criteria(session, persona)
+    met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
+    evaluated_at = datetime.now(UTC)
+    _, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
+    history_span_days = _reachable_history_span_days(session, persona)
+    history_insufficient = (
+        history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS
+    )
+    return _combine_risk_tier(
+        met_criteria_count=met_criteria_count,
+        model_score=model_score,
+        counter_evidence_present=bool(evidence_against_rows),
+        intake_complete=intake_complete,
+        history_insufficient=history_insufficient,
+    )
+
+
+def record_workup_outcome(
+    session: Session,
+    persona: Persona,
+    outcome: WorkupOutcomeValue,
+    details: str | None,
+) -> WorkupOutcomeResponse:
+    """Save the post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona
+    (AC-046): a negative outcome lowers the persona's combined risk tier one step to
+    correct a flag that proved unfounded, and a plain, non-alarming update becomes
+    available on the patient side reflecting it (AC-047).
+    """
+    now = datetime.now(UTC)
+    row = WorkupOutcome(
+        id=str(uuid4()),
+        persona_id=persona.id,
+        outcome=outcome.value,
+        details=details,
+        recorded_at=now,
+    )
+    session.add(row)
+    session.flush()
+
+    answered_keys = {
+        r.question_key
+        for r in session.scalars(
+            select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)
+        ).all()
+    }
+    intake_complete = len(answered_keys) >= len(INTAKE_QUESTIONS)
+    tier = _current_risk_tier(session, persona, intake_complete=intake_complete)
+    tier = _apply_workup_outcome_downgrade(tier, row)
+
+    return WorkupOutcomeResponse(
+        saved=True,
+        outcome=outcome,
+        risk_tier=tier,
+        patient_update=_WORKUP_OUTCOME_PATIENT_UPDATE[outcome],
+    )
+
+
 def record_decision(
     db: Session, persona: Persona, decision: DecisionValue, reason: str
 ) -> ClinicianDecisionResponse:
@@ -1331,6 +1443,9 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         intake_complete=intake_complete,
         history_insufficient=history_insufficient,
     )
+    # A recorded negative post-workup outcome corrects an earlier flag that proved
+    # unfounded, so the tier shown here stays lowered on every later view (AC-046).
+    tier = _apply_workup_outcome_downgrade(tier, _latest_workup_outcome(session, persona))
 
     what_we_need = (
         _what_we_need(persona, intake_complete=intake_complete, history_span_days=history_span_days)
@@ -1572,8 +1687,18 @@ def get_visit_prep(session: Session, persona: Persona) -> VisitPrepResponse:
     ]
     questions.extend(_DEFAULT_QUESTIONS)
 
+    story = _timeline_story(entries)
+    latest_outcome = _latest_workup_outcome(session, persona)
+    if latest_outcome is not None:
+        # A recorded outcome's plain, non-alarming update is available on the patient
+        # side the next time they view their case (AC-047), with no tier, score or
+        # disease name attached (AC-032, NFR-006).
+        story = (
+            f"{story} {_WORKUP_OUTCOME_PATIENT_UPDATE[WorkupOutcomeValue(latest_outcome.outcome)]}"
+        )
+
     return VisitPrepResponse(
-        timeline_story=_timeline_story(entries),
+        timeline_story=story,
         patterns_to_raise=patterns,
         questions_to_ask=questions,
     )

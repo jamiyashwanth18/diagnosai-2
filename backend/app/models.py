@@ -228,6 +228,24 @@ class ClinicianDecision(Base):
     recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class WorkupOutcome(Base):
+    """One recorded post-workup outcome (HLA-B27, CRP, MRI) for a flagged persona
+    (AC-046): whether the confirmatory workup came back negative or positive, and
+    the clinical detail behind it. A negative outcome lowers the persona's combined
+    risk tier and a plain, non-alarming update becomes available on the patient
+    side reflecting it (AC-047). The persona's most recently recorded row is the one
+    applied.
+    """
+
+    __tablename__ = "workup_outcomes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    outcome: Mapped[str] = mapped_column(String(16), nullable=False)
+    details: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskResult(Base):
     """The model's score for one persona's ingested data (AC-019), produced by the
     most recently trained model artifact and feeding into the combined risk tier.
