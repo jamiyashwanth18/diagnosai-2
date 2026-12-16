@@ -24,6 +24,7 @@ from app.errors import (
     INTAKE_QUESTION_NOT_FOUND,
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
+    VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import (
     CriteriaResult,
@@ -55,6 +56,7 @@ from app.schemas import (
     RiskTier,
     TimelineEntry,
     TrainModelResponse,
+    VisitPrepResponse,
 )
 
 SERVICES = {
@@ -1034,6 +1036,118 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         evidence_for=evidence_for,
         evidence_against=evidence_against,
         criteria=criteria,
+    )
+
+
+# Plain-language text for the visit-prep summary (AC-031), one per recognised
+# criterion an intake pattern can satisfy (CRITERIA_NAMES), with no disease name and
+# no risk language anywhere (AC-032, NFR-006): only what the patient told us, in their
+# own terms.
+_PATTERN_DESCRIPTIONS: dict[str, str] = {
+    axspa.INFLAMMATORY_BACK_PAIN_PATTERN: (
+        "Morning stiffness, pain that wakes you at night, and pain that eases with "
+        "movement rather than rest form a pattern worth raising with your clinician."
+    ),
+    axspa.NSAID_RESPONSE: (
+        "Your pain responds well to anti-inflammatory medication, which is worth "
+        "mentioning at your visit."
+    ),
+    axspa.FAMILY_HISTORY: (
+        "The family history you reported is worth mentioning to your clinician."
+    ),
+    axspa.ALTERNATING_BUTTOCK_PAIN: (
+        "Pain that alternates between the left and right side is a pattern worth "
+        "raising with your clinician."
+    ),
+}
+
+# One suggested question per pattern above, again with no disease name and no risk
+# language (AC-032, NFR-006).
+_QUESTION_PROMPTS: dict[str, str] = {
+    axspa.INFLAMMATORY_BACK_PAIN_PATTERN: (
+        "What could explain stiffness and pain that improve with movement rather than rest?"
+    ),
+    axspa.NSAID_RESPONSE: (
+        "Does it change what we should look into that anti-inflammatory medication helps my pain?"
+    ),
+    axspa.FAMILY_HISTORY: "Does my family history change what we should look into?",
+    axspa.ALTERNATING_BUTTOCK_PAIN: "What could cause pain that switches sides like this?",
+}
+
+# Always offered, whatever the patient's answers were, so the summary never leaves
+# with an empty list of questions to ask (AC-031).
+_DEFAULT_QUESTIONS: list[str] = [
+    "What tests or next steps would help explain the patterns in my history?",
+    "Is there anything in my timeline you'd like me to say more about?",
+]
+
+# Shown when no recognised pattern was met, so the list of patterns is never empty.
+_NO_PATTERN_FALLBACK = (
+    "Nothing specific stood out as a pattern from your answers; bring up anything "
+    "that feels significant to you."
+)
+
+
+def _timeline_story(entries: list[TimelineEntry]) -> str:
+    """A short plain-language account of the persona's merged timeline (AC-031): how
+    many entries it holds and the span of dates it covers. Carries no clinical
+    interpretation and no risk information (AC-032, NFR-006).
+    """
+    real_entries = [entry for entry in entries if not entry.is_gap]
+    if not real_entries:
+        return "There is no timeline history recorded yet."
+    first = min(entry.date for entry in real_entries)
+    last = max(entry.date for entry in real_entries)
+    span = (
+        f"from {first.date().isoformat()} to {last.date().isoformat()}"
+        if first.date() != last.date()
+        else f"on {first.date().isoformat()}"
+    )
+    entry_word = "entry" if len(real_entries) == 1 else "entries"
+    return (
+        f"Your timeline holds {len(real_entries)} {entry_word} {span}, drawn from "
+        "your medical records, insurance claims and what you told us."
+    )
+
+
+def get_visit_prep(session: Session, persona: Persona) -> VisitPrepResponse:
+    """The patient's visit-prep summary: a plain-language account of their timeline,
+    the patterns worth raising with their clinician, and suggested questions to ask
+    (AC-031), built from timeline_entries and intake_answers. Never includes a risk
+    tier, risk score or named likely disease anywhere (AC-032, NFR-006), even though
+    this persona may have an internally stored score and tier. Raises
+    VISIT_PREP_INTAKE_INCOMPLETE when intake has not been completed yet.
+    """
+    rows = session.scalars(select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)).all()
+    answered_keys = {row.question_key for row in rows}
+    if any(q.key not in answered_keys for q in INTAKE_QUESTIONS):
+        raise HTTPException(*VISIT_PREP_INTAKE_INCOMPLETE)
+
+    entries = get_timeline(session, persona)
+    criteria = evaluate_criteria(session, persona)
+    met_names = {
+        criterion.name for criterion in criteria if criterion.status == CriterionStatus.MET
+    }
+
+    patterns = [
+        _PATTERN_DESCRIPTIONS[name]
+        for name in CRITERIA_NAMES
+        if name in met_names and name in _PATTERN_DESCRIPTIONS
+    ]
+    if not patterns:
+        patterns = [_NO_PATTERN_FALLBACK]
+
+    questions = [
+        _QUESTION_PROMPTS[name]
+        for name in CRITERIA_NAMES
+        if name in met_names and name in _QUESTION_PROMPTS
+    ]
+    questions.extend(_DEFAULT_QUESTIONS)
+
+    return VisitPrepResponse(
+        timeline_story=_timeline_story(entries),
+        patterns_to_raise=patterns,
+        questions_to_ask=questions,
     )
 
 

@@ -35,53 +35,6 @@ const PROV = {
   "You told us": { label: "you told us", bg: gold(0.3) },
 };
 
-const PATTERNS = [
-  {
-    k: "p1",
-    head: "The stiffness is worst in the morning",
-    body: "Over an hour most days, and it eases once you start moving. Your records note the back pain but not how long the stiffness lasts.",
-  },
-  {
-    k: "p2",
-    head: "The eye visit and the back pain sit in the same story",
-    body: "The red, painful eye in November 2025 is filed with a different clinic from everything about your back.",
-  },
-  {
-    k: "p3",
-    head: "Four back visits in 18 months",
-    body: "Each one was treated on its own. Seen together they show a pattern that has not settled.",
-  },
-  {
-    k: "p4",
-    head: "Naproxen helps, and the pain returns without it",
-    body: "How quickly a pain reliever works is something only you can report. It is not in any record.",
-  },
-];
-
-const SEED_QUESTIONS = [
-  {
-    id: "q1",
-    text: "Does the way my stiffness behaves in the morning change what we should look into?",
-    checked: true,
-  },
-  {
-    id: "q2",
-    text: "Should the eye inflammation from last year be part of this picture?",
-    checked: true,
-  },
-  {
-    id: "q3",
-    text: "Is there a blood test or scan that would help explain the pattern?",
-    checked: false,
-  },
-  { id: "q4", text: "Would it help to see a specialist, and how long is the wait?", checked: true },
-  {
-    id: "q5",
-    text: "What should I do when the pain wakes me in the second half of the night?",
-    checked: false,
-  },
-];
-
 const QR_CELLS = (() => {
   let s = 20261118;
   const out = [];
@@ -107,9 +60,11 @@ export default function Screen() {
   const [shareOpen, setShareOpen] = React.useState(false);
   const [share, setShare] = React.useState("idle");
   const [copied, setCopied] = React.useState(false);
-  const [questions, setQuestions] = React.useState(SEED_QUESTIONS);
+  const [questions, setQuestions] = React.useState([]);
   const [timeline, setTimeline] = React.useState(null);
   const [timelineError, setTimelineError] = React.useState(false);
+  const [visitPrep, setVisitPrep] = React.useState(null);
+  const [visitPrepError, setVisitPrepError] = React.useState(false);
   const timers = React.useRef([]);
   const panelRef = React.useRef(null);
 
@@ -140,6 +95,32 @@ export default function Screen() {
       timers.current.forEach(clearTimeout);
     };
   }, [loadTimeline]);
+
+  const loadVisitPrep = React.useCallback(() => {
+    let cancelled = false;
+    setVisitPrepError(false);
+    setVisitPrep(null);
+    (async () => {
+      const { data, error } = await api.GET("/personas/{id}/visit-prep", {
+        params: { path: { id: TIMELINE_PERSONA_ID } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setVisitPrepError(true);
+        return;
+      }
+      setVisitPrep(data);
+      setQuestions(data.questionsToAsk.map((text, i) => ({ id: "q" + i, text, checked: true })));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const cancel = loadVisitPrep();
+    return cancel;
+  }, [loadVisitPrep]);
 
   React.useEffect(() => {
     if (!shareOpen) return;
@@ -587,104 +568,143 @@ export default function Screen() {
 
         {tab === "prep" && (
           <section aria-labelledby="prep-head" className="ds-rise">
-            <div
-              className="rounded-t-[150px] rounded-b-[24px] px-6 pb-8 pt-14 sm:px-12"
-              style={{ backgroundColor: tint(0.07) }}
-            >
-              <h2
-                id="prep-head"
-                className="text-2xl italic sm:text-3xl"
-                style={{ fontFamily: brand.fontHeading }}
-              >
-                what to bring to the visit
-              </h2>
-              <p className="mt-4 max-w-[60ch] text-base leading-relaxed">
-                since March 2021 your story holds four back visits, a course of naproxen that keeps
-                helping and keeps running out, an MRI of your lower back joints in May 2026, and two
-                weeks of steroid drops for a painful left eye in November 2025. you also told us the
-                stiffness runs past an hour each morning and eases once you move. the eye visit sits
-                with a different clinic, so no one has seen those pieces side by side.
-              </p>
-            </div>
-
-            <h3 className="mb-4 mt-10 text-xl italic" style={{ fontFamily: brand.fontHeading }}>
-              patterns worth raising
-            </h3>
-            <ul className="space-y-5">
-              {PATTERNS.map((p) => (
-                <li key={p.k} className="flex gap-4">
-                  <span
-                    className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full"
-                    style={{ backgroundColor: gold(1) }}
-                    aria-hidden="true"
+            {!visitPrep && !visitPrepError && (
+              <ul className="space-y-4" aria-hidden="true">
+                {[0, 1, 2].map((i) => (
+                  <li
+                    key={i}
+                    className="h-4 w-full animate-pulse rounded-full"
+                    style={{ backgroundColor: tint(0.09) }}
                   />
-                  <div>
-                    <p className="text-base font-semibold">{p.head}</p>
-                    <p
-                      className="mt-1 max-w-[58ch] text-base leading-relaxed"
-                      style={{ color: tint(0.86) }}
-                    >
-                      {p.body}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-
-            <div className="mt-10 rounded-[24px] px-6 py-7" style={{ backgroundColor: tint(0.06) }}>
-              <h3 className="text-xl italic" style={{ fontFamily: brand.fontHeading }}>
-                questions to ask
-              </h3>
-              <p
-                className="mt-1 text-sm"
-                style={{ color: tint(0.75), fontVariantNumeric: "tabular-nums" }}
-              >
-                {picked} of {questions.length} picked to bring with you
-              </p>
-              <ul className="mt-5 space-y-4">
-                {questions.map((qn) => (
-                  <li key={qn.id} className="flex items-start gap-3">
-                    <Checkbox
-                      id={qn.id}
-                      checked={qn.checked}
-                      onChange={() =>
-                        setQuestions((prev) =>
-                          prev.map((x) => (x.id === qn.id ? { ...x, checked: !x.checked } : x)),
-                        )
-                      }
-                      className={"mt-1 h-5 w-5 shrink-0 " + focusable}
-                      style={{ accentColor: INK, outlineColor: INK }}
-                    />
-                    <Label htmlFor={qn.id} className="max-w-[56ch] text-base leading-relaxed">
-                      {qn.text}
-                    </Label>
-                  </li>
                 ))}
               </ul>
+            )}
 
-              <Separator className="my-7" />
-
-              <h4 className="mb-3 text-base font-semibold">add a question of your own</h4>
-              <DataForm
-                fields={[
-                  {
-                    key: "question",
-                    label: "your question",
-                    type: "textarea",
-                    required: true,
-                    placeholder: "something you want to make sure you ask",
-                  },
-                ]}
-                submitLabel="add to my list"
-                successMessage="added. it is at the top of your list."
-                onSubmit={(values) =>
-                  setQuestions((prev) => [
-                    { id: "q" + (prev.length + 1) + "-own", text: values.question, checked: true },
-                    ...prev,
-                  ])
+            {visitPrepError && (
+              <Empty
+                title="we could not load your visit-prep summary"
+                description="something went wrong reaching your visit-prep summary. try again in a moment."
+                action={
+                  <Button
+                    onClick={loadVisitPrep}
+                    className={"rounded-full px-6 py-3 text-base font-semibold " + focusable}
+                    style={{ backgroundColor: INK, color: CREAM, outlineColor: INK }}
+                  >
+                    try again
+                  </Button>
                 }
               />
-            </div>
+            )}
+
+            {visitPrep && (
+              <>
+                <div
+                  className="rounded-t-[150px] rounded-b-[24px] px-6 pb-8 pt-14 sm:px-12"
+                  style={{ backgroundColor: tint(0.07) }}
+                >
+                  <h2
+                    id="prep-head"
+                    className="text-2xl italic sm:text-3xl"
+                    style={{ fontFamily: brand.fontHeading }}
+                  >
+                    what to bring to the visit
+                  </h2>
+                  <p className="mt-4 max-w-[60ch] text-base leading-relaxed">
+                    {visitPrep.timelineStory}
+                  </p>
+                </div>
+
+                {visitPrep.patternsToRaise.length > 0 && (
+                  <>
+                    <h3
+                      className="mb-4 mt-10 text-xl italic"
+                      style={{ fontFamily: brand.fontHeading }}
+                    >
+                      patterns worth raising
+                    </h3>
+                    <ul className="space-y-5">
+                      {visitPrep.patternsToRaise.map((pattern, i) => (
+                        <li key={"pattern-" + i} className="flex gap-4">
+                          <span
+                            className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: gold(1) }}
+                            aria-hidden="true"
+                          />
+                          <p
+                            className="max-w-[58ch] text-base leading-relaxed"
+                            style={{ color: tint(0.86) }}
+                          >
+                            {pattern}
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+
+                <div
+                  className="mt-10 rounded-[24px] px-6 py-7"
+                  style={{ backgroundColor: tint(0.06) }}
+                >
+                  <h3 className="text-xl italic" style={{ fontFamily: brand.fontHeading }}>
+                    questions to ask
+                  </h3>
+                  <p
+                    className="mt-1 text-sm"
+                    style={{ color: tint(0.75), fontVariantNumeric: "tabular-nums" }}
+                  >
+                    {picked} of {questions.length} picked to bring with you
+                  </p>
+                  <ul className="mt-5 space-y-4">
+                    {questions.map((qn) => (
+                      <li key={qn.id} className="flex items-start gap-3">
+                        <Checkbox
+                          id={qn.id}
+                          checked={qn.checked}
+                          onChange={() =>
+                            setQuestions((prev) =>
+                              prev.map((x) => (x.id === qn.id ? { ...x, checked: !x.checked } : x)),
+                            )
+                          }
+                          className={"mt-1 h-5 w-5 shrink-0 " + focusable}
+                          style={{ accentColor: INK, outlineColor: INK }}
+                        />
+                        <Label htmlFor={qn.id} className="max-w-[56ch] text-base leading-relaxed">
+                          {qn.text}
+                        </Label>
+                      </li>
+                    ))}
+                  </ul>
+
+                  <Separator className="my-7" />
+
+                  <h4 className="mb-3 text-base font-semibold">add a question of your own</h4>
+                  <DataForm
+                    fields={[
+                      {
+                        key: "question",
+                        label: "your question",
+                        type: "textarea",
+                        required: true,
+                        placeholder: "something you want to make sure you ask",
+                      },
+                    ]}
+                    submitLabel="add to my list"
+                    successMessage="added. it is at the top of your list."
+                    onSubmit={(values) =>
+                      setQuestions((prev) => [
+                        {
+                          id: "q" + (prev.length + 1) + "-own",
+                          text: values.question,
+                          checked: true,
+                        },
+                        ...prev,
+                      ])
+                    }
+                  />
+                </div>
+              </>
+            )}
           </section>
         )}
 

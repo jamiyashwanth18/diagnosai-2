@@ -244,6 +244,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/visit-prep": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Visit Prep
+         * @description The patient's visit-prep summary: a plain-language account of their timeline,
+         *     the patterns worth raising, and suggested questions to ask their clinician
+         *     (AC-031). Never includes a risk tier, risk score or named likely disease anywhere
+         *     (AC-032, NFR-006). Raises VISIT_PREP_INTAKE_INCOMPLETE when intake has not been
+         *     completed yet.
+         */
+        get: operations["get_visit_prep_personas__id__visit_prep_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model/train": {
         parameters: {
             query?: never;
@@ -610,6 +634,21 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * VisitPrepResponse
+         * @description What GET /personas/{id}/visit-prep returns: a plain-language account of the
+         *     patient's timeline, the patterns worth raising with the clinician, and suggested
+         *     questions to ask (AC-031). Never includes a risk tier, risk score or named likely
+         *     disease anywhere (AC-032, NFR-006).
+         */
+        VisitPrepResponse: {
+            /** Timelinestory */
+            timelineStory: string;
+            /** Patternstoraise */
+            patternsToRaise: string[];
+            /** Questionstoask */
+            questionsToAsk: string[];
         };
     };
     responses: never;
@@ -1068,6 +1107,58 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["CaseSummaryResponse"];
                 };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_visit_prep_personas__id__visit_prep_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VisitPrepResponse"];
+                };
+            };
+            /** @description Complete intake before requesting the visit-prep summary. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Sign in first. */
             401: {

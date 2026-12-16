@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
@@ -19,14 +19,33 @@ function renderScreen() {
   );
 }
 
+const EMPTY_VISIT_PREP = apiOk({ timelineStory: "", patternsToRaise: [], questionsToAsk: [] });
+const EMPTY_TIMELINE = apiOk({ entries: [] });
+
+// Both the timeline and the visit-prep summary are fetched from the same api.GET client,
+// so every stub must branch on which path was requested.
+function stubApi({
+  timeline = EMPTY_TIMELINE,
+  visitPrep = EMPTY_VISIT_PREP,
+}: { timeline?: unknown; visitPrep?: unknown } = {}) {
+  vi.mocked(api.GET).mockImplementation((path: string) => {
+    if (path === "/personas/{id}/visit-prep") return Promise.resolve(visitPrep as never);
+    return Promise.resolve(timeline as never);
+  });
+}
+
+async function openPrepTab() {
+  fireEvent.click(screen.getByText("prepare for your visit"));
+}
+
 beforeEach(() => {
   vi.mocked(api.GET).mockReset();
 });
 
 describe("Your Health Story", () => {
   it("[AC-009] shows every entry in date order, each with exactly one provenance tag", async () => {
-    vi.mocked(api.GET).mockResolvedValue(
-      apiOk({
+    stubApi({
+      timeline: apiOk({
         entries: [
           {
             date: "2026-03-09T00:00:00Z",
@@ -48,7 +67,7 @@ describe("Your Health Story", () => {
           },
         ],
       }),
-    );
+    });
 
     renderScreen();
 
@@ -70,8 +89,8 @@ describe("Your Health Story", () => {
   });
 
   it("[AC-009] shows an entry's date, plain description and provenance tag", async () => {
-    vi.mocked(api.GET).mockResolvedValue(
-      apiOk({
+    stubApi({
+      timeline: apiOk({
         entries: [
           {
             date: "2026-05-27T00:00:00Z",
@@ -81,7 +100,7 @@ describe("Your Health Story", () => {
           },
         ],
       }),
-    );
+    });
 
     renderScreen();
 
@@ -95,8 +114,8 @@ describe("Your Health Story", () => {
   });
 
   it("[AC-010] shows the unreachable point in history as a visible gap, not left blank", async () => {
-    vi.mocked(api.GET).mockResolvedValue(
-      apiOk({
+    stubApi({
+      timeline: apiOk({
         entries: [
           {
             date: "2021-03-16T00:00:00Z",
@@ -112,7 +131,7 @@ describe("Your Health Story", () => {
           },
         ],
       }),
-    );
+    });
 
     renderScreen();
 
@@ -131,7 +150,7 @@ describe("Your Health Story", () => {
   });
 
   it("[AC-009] shows an empty state when the persona has no timeline entries", async () => {
-    vi.mocked(api.GET).mockResolvedValue(apiOk({ entries: [] }));
+    stubApi({ timeline: apiOk({ entries: [] }) });
 
     renderScreen();
 
@@ -141,7 +160,7 @@ describe("Your Health Story", () => {
   });
 
   it("[AC-009] shows an error state when the timeline cannot be loaded", async () => {
-    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "Not found" }, 404));
+    stubApi({ timeline: apiError({ detail: "Not found" }, 404) });
 
     renderScreen();
 
@@ -151,8 +170,8 @@ describe("Your Health Story", () => {
   });
 
   it("[AC-010] never shows a risk score or disease name anywhere on the timeline", async () => {
-    vi.mocked(api.GET).mockResolvedValue(
-      apiOk({
+    stubApi({
+      timeline: apiOk({
         entries: [
           {
             date: "2021-03-16T00:00:00Z",
@@ -168,7 +187,7 @@ describe("Your Health Story", () => {
           },
         ],
       }),
-    );
+    });
 
     renderScreen();
 
@@ -178,5 +197,64 @@ describe("Your Health Story", () => {
 
     const body = document.body.textContent ?? "";
     expect(body.toLowerCase()).not.toMatch(/risk score|risk tier|\brisk\b/);
+  });
+
+  it("[AC-031] shows the plain-language timeline story, patterns worth raising and questions to ask", async () => {
+    stubApi({
+      visitPrep: apiOk({
+        timelineStory:
+          "since March 2021 your story holds four back visits and an MRI of your lower back joints.",
+        patternsToRaise: ["The stiffness is worst in the morning."],
+        questionsToAsk: ["Should the eye inflammation from last year be part of this picture?"],
+      }),
+    });
+
+    renderScreen();
+    await openPrepTab();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "since March 2021 your story holds four back visits and an MRI of your lower back joints.",
+        ),
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText("The stiffness is worst in the morning.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Should the eye inflammation from last year be part of this picture?"),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-031] shows an error state when the visit-prep summary cannot be loaded", async () => {
+    stubApi({ visitPrep: apiError({ detail: "Complete intake first." }, 400) });
+
+    renderScreen();
+    await openPrepTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("we could not load your visit-prep summary")).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-032] never shows a risk tier, risk score or disease name on the visit-prep summary", async () => {
+    stubApi({
+      visitPrep: apiOk({
+        timelineStory: "your story holds four back visits and an MRI of your lower back joints.",
+        patternsToRaise: ["The stiffness is worst in the morning."],
+        questionsToAsk: ["Is there a blood test or scan that would help explain the pattern?"],
+      }),
+    });
+
+    renderScreen();
+    await openPrepTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("The stiffness is worst in the morning.")).toBeInTheDocument();
+    });
+
+    const body = document.body.textContent ?? "";
+    expect(body.toLowerCase()).not.toMatch(
+      /risk score|risk tier|axial spondyloarthritis|ankylosing spondylitis/,
+    );
   });
 });

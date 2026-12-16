@@ -41,3 +41,9 @@ INTAKE_QUESTION_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Intake question
 INTAKE_INCOMPLETE = ApiError(
     status.HTTP_400_BAD_REQUEST, "Answer every intake question before submitting."
 )
+
+# GET /personas/{id}/visit-prep: the visit-prep summary requires a completed intake.
+VISIT_PREP_INTAKE_INCOMPLETE = ApiError(
+    status.HTTP_400_BAD_REQUEST,
+    "Complete intake before requesting the visit-prep summary.",
+)

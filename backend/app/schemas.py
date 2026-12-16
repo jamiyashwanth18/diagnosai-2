@@ -273,3 +273,15 @@ class CaseSummaryResponse(ApiModel):
     criteria: list[CriterionResult]
     conflicting_labels: list[str] = []
     suggested_workup: list[str] = []
+
+
+class VisitPrepResponse(ApiModel):
+    """What GET /personas/{id}/visit-prep returns: a plain-language account of the
+    patient's timeline, the patterns worth raising with the clinician, and suggested
+    questions to ask (AC-031). Never includes a risk tier, risk score or named likely
+    disease anywhere (AC-032, NFR-006).
+    """
+
+    timeline_story: str
+    patterns_to_raise: list[str]
+    questions_to_ask: list[str]

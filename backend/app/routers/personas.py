@@ -22,6 +22,7 @@ from app.errors import (
     MODEL_NOT_TRAINED,
     NOT_SIGNED_IN,
     PERSONA_NOT_FOUND,
+    VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import Persona
 from app.schemas import (
@@ -35,10 +36,12 @@ from app.schemas import (
     PersonaRead,
     SkippedResourceCount,
     TimelineResponse,
+    VisitPrepResponse,
 )
 from app.services import get_case_summary as run_get_case_summary
 from app.services import get_intake as run_get_intake
 from app.services import get_timeline, ingest_summary
+from app.services import get_visit_prep as run_get_visit_prep
 from app.services import ingest_persona as run_ingest_persona
 from app.services import save_intake_answer as run_save_intake_answer
 from app.services import submit_intake as run_submit_intake
@@ -63,6 +66,11 @@ _INTAKE_ANSWER_ERROR_RESPONSES = {
 _INTAKE_SUBMIT_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
     INTAKE_INCOMPLETE.status_code: {"description": INTAKE_INCOMPLETE.detail},
+}
+
+_VISIT_PREP_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    VISIT_PREP_INTAKE_INCOMPLETE.status_code: {"description": VISIT_PREP_INTAKE_INCOMPLETE.detail},
 }
 
 
@@ -172,5 +180,19 @@ def get_case_summary(id: str, session: Annotated[Session, Depends(get_db)]) -> C
     """
     persona = _get_persona(session, id)
     result = run_get_case_summary(session, persona)
+    session.commit()
+    return result
+
+
+@router.get("/{id}/visit-prep", responses=_VISIT_PREP_ERROR_RESPONSES)
+def get_visit_prep(id: str, session: Annotated[Session, Depends(get_db)]) -> VisitPrepResponse:
+    """The patient's visit-prep summary: a plain-language account of their timeline,
+    the patterns worth raising, and suggested questions to ask their clinician
+    (AC-031). Never includes a risk tier, risk score or named likely disease anywhere
+    (AC-032, NFR-006). Raises VISIT_PREP_INTAKE_INCOMPLETE when intake has not been
+    completed yet.
+    """
+    persona = _get_persona(session, id)
+    result = run_get_visit_prep(session, persona)
     session.commit()
     return result
