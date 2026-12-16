@@ -9,7 +9,10 @@ that a request with no bearer token is rejected as unauthenticated.
 
 import time
 
+import pytest
 from fastapi.testclient import TestClient
+
+from app import services
 
 _POLL_INTERVAL_SECONDS = 2
 _POLL_TIMEOUT_SECONDS = 30
@@ -75,9 +78,26 @@ def _complete_full_intake(client: TestClient, auth_client: TestClient, persona_i
 
 
 def test_tc170_recording_a_negative_workup_outcome_lowers_the_tier(
-    client: TestClient, auth_client: TestClient
+    client: TestClient, auth_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     persona_id = "synth-hero-01"
+
+    # The hosted imaging LLM is an outside service the check sandbox cannot reach: stand
+    # in for it so the DR-SI-01 report ("sclerosis present on the iliac side only; no
+    # erosions seen") is read as counter-evidence, which keeps the combined tier at
+    # Moderate (per AC-021/AC-028) the same as the configured hosted LLM would in
+    # production, matching the preconditions of TC-111/TC-140.
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
+    monkeypatch.setattr(
+        services,
+        "_call_imaging_llm",
+        lambda api_key, report_text: {
+            "sacroiliitis": False,
+            "iliac_side_only_sclerosis": True,
+            "erosions_present": False,
+            "bone_marrow_edema": False,
+        },
+    )
 
     _ingest_persona(auth_client, persona_id)
     _complete_full_intake(client, auth_client, persona_id)
