@@ -18,6 +18,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 from xgboost import XGBClassifier
 
+from app.conditions import axspa
 from app.errors import (
     INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
@@ -504,22 +505,9 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
 # recorded rather than silently treated as a negative finding.
 LLM_API_KEY_ENV = "ANTHROPIC_API_KEY"
 
-# The field a DiagnosticReport entry's radiology report text is read from, when it
-# carries one.
-RADIOLOGY_REPORT_TEXT_FIELD = "conclusion"
-
-_IMAGING_SYSTEM_PROMPT = (
-    "You read one radiology report of the sacroiliac joints for axial spondyloarthritis "
-    "(axSpA). Reply with only a JSON object with these boolean keys: sacroiliitis, "
-    "iliac_side_only_sclerosis, erosions_present, bone_marrow_edema."
-)
-
-_IMAGING_FINDING_KEYS = (
-    "sacroiliitis",
-    "iliac_side_only_sclerosis",
-    "erosions_present",
-    "bone_marrow_edema",
-)
+# The field a DiagnosticReport entry's radiology report text is read from (the
+# axSpA imaging signal codes themselves live in app.conditions.axspa, AC-029).
+RADIOLOGY_REPORT_TEXT_FIELD = axspa.RADIOLOGY_REPORT_TEXT_FIELD
 
 
 def _configured_llm_api_key() -> str | None:
@@ -537,32 +525,12 @@ def _call_imaging_llm(api_key: str, report_text: str) -> dict[str, bool]:
     message = client.messages.create(
         model="claude-3-5-haiku-latest",
         max_tokens=200,
-        system=_IMAGING_SYSTEM_PROMPT,
+        system=axspa.IMAGING_SYSTEM_PROMPT,
         messages=[{"role": "user", "content": report_text}],
     )
     raw = "".join(block.text for block in message.content if getattr(block, "type", None) == "text")
     parsed = json.loads(raw)
-    return {key: bool(parsed.get(key)) for key in _IMAGING_FINDING_KEYS}
-
-
-def _imaging_weighs_against_axspa(findings: dict[str, bool]) -> bool:
-    """Iliac-side-only sclerosis with no erosions (AC-028's example) favors osteitis
-    condensans ilii over axSpA, so it weighs against rather than for it.
-    """
-    return bool(findings.get("iliac_side_only_sclerosis")) and not findings.get("erosions_present")
-
-
-def _imaging_finding_description(findings: dict[str, bool]) -> str:
-    """The plain description one interpreted report's findings are shown under."""
-    parts = []
-    if findings.get("sacroiliitis"):
-        parts.append("sacroiliitis")
-    if findings.get("iliac_side_only_sclerosis"):
-        parts.append("iliac-side-only sclerosis")
-    parts.append("erosions present" if findings.get("erosions_present") else "no erosions")
-    if findings.get("bone_marrow_edema"):
-        parts.append("bone marrow edema")
-    return ", ".join(parts)
+    return {key: bool(parsed.get(key)) for key in axspa.IMAGING_FINDING_KEYS}
 
 
 def interpret_persona_imaging(session: Session, persona: Persona) -> list[ImagingFinding]:
@@ -621,13 +589,13 @@ def imaging_evidence_against(session: Session, persona: Persona) -> list[Timelin
     ).all()
     evidence: list[TimelineEntry] = []
     for finding, report in rows:
-        if not _imaging_weighs_against_axspa(finding.findings):
+        if not axspa.imaging_weighs_against_axspa(finding.findings):
             continue
         date_value = _record_date(report.data) or datetime.now(UTC)
         evidence.append(
             TimelineEntry(
                 date=date_value,
-                description=_imaging_finding_description(finding.findings),
+                description=axspa.imaging_finding_description(finding.findings),
                 provenance=ProvenanceTag.RECORD,
             )
         )
@@ -806,43 +774,18 @@ def _persona_feature_vector(session: Session, persona: Persona) -> list[float]:
     return [float(counts.get(label, 0)) for label in FEATURE_COLUMNS]
 
 
-# The recognised ASAS/SPARTAN criteria this rules engine evaluates (AC-017): every
-# one of these always appears in a persona's case summary, each explicitly met or
-# missing, so none is ever silently omitted.
-INFLAMMATORY_BACK_PAIN_PATTERN = "Inflammatory back pain pattern"
-NSAID_RESPONSE = "NSAID response"
-FAMILY_HISTORY = "Family history"
-ALTERNATING_BUTTOCK_PAIN = "Alternating buttock pain"
-IMAGING_EVIDENCE = "Imaging evidence"
-LABORATORY_EVIDENCE = "Laboratory evidence"
-
-CRITERIA_NAMES: list[str] = [
-    INFLAMMATORY_BACK_PAIN_PATTERN,
-    NSAID_RESPONSE,
-    FAMILY_HISTORY,
-    ALTERNATING_BUTTOCK_PAIN,
-    IMAGING_EVIDENCE,
-    LABORATORY_EVIDENCE,
-]
-
-
-def _qualifies_morning_stiffness(value: str) -> bool:
-    """30 minutes or more of morning stiffness is the inflammatory-range answer
-    (the "30 to 60 minutes" and "More than 60 minutes" options)."""
-    return "60 minutes" in value.lower()
-
-
-def _qualifies_yes(value: str) -> bool:
-    return value.strip().lower() == "yes"
-
-
-def _qualifies_nsaid_relief(value: str) -> bool:
-    return "marked" in value.lower()
-
-
-def _qualifies_family_history(value: str) -> bool:
-    """Any answer naming a relative or condition counts; "no" and "not sure" don't."""
-    return value.strip().lower() not in {"", "no", "not sure"}
+# The recognised ASAS/SPARTAN criteria this rules engine evaluates (AC-017), their
+# names, and the intake answer patterns that satisfy each one, all kept in the
+# axSpA condition configuration (app.conditions.axspa) rather than inline here
+# (AC-029). Imported as module-level names so the rest of this engine (and its
+# existing tests) reads them unchanged.
+INFLAMMATORY_BACK_PAIN_PATTERN = axspa.INFLAMMATORY_BACK_PAIN_PATTERN
+NSAID_RESPONSE = axspa.NSAID_RESPONSE
+FAMILY_HISTORY = axspa.FAMILY_HISTORY
+ALTERNATING_BUTTOCK_PAIN = axspa.ALTERNATING_BUTTOCK_PAIN
+IMAGING_EVIDENCE = axspa.IMAGING_EVIDENCE
+LABORATORY_EVIDENCE = axspa.LABORATORY_EVIDENCE
+CRITERIA_NAMES: list[str] = axspa.CRITERIA_NAMES
 
 
 def _intake_timeline_entry(question_key: str, answer: IntakeAnswer) -> TimelineEntry:
@@ -875,11 +818,11 @@ def evaluate_criteria(session: Session, persona: Persona) -> list[CriterionResul
     exercise = answers.get("exercise_response")
     if (
         stiffness is not None
-        and _qualifies_morning_stiffness(stiffness.answer_value)
+        and axspa.qualifies_morning_stiffness(stiffness.answer_value)
         and night_pain is not None
-        and _qualifies_yes(night_pain.answer_value)
+        and axspa.qualifies_yes(night_pain.answer_value)
         and exercise is not None
-        and _qualifies_yes(exercise.answer_value)
+        and axspa.qualifies_yes(exercise.answer_value)
     ):
         linked_entries[INFLAMMATORY_BACK_PAIN_PATTERN] = [
             _intake_timeline_entry("morning_stiffness_duration", stiffness),
@@ -888,15 +831,15 @@ def evaluate_criteria(session: Session, persona: Persona) -> list[CriterionResul
         ]
 
     nsaid = answers.get("nsaid_response")
-    if nsaid is not None and _qualifies_nsaid_relief(nsaid.answer_value):
+    if nsaid is not None and axspa.qualifies_nsaid_relief(nsaid.answer_value):
         linked_entries[NSAID_RESPONSE] = [_intake_timeline_entry("nsaid_response", nsaid)]
 
     family = answers.get("family_history")
-    if family is not None and _qualifies_family_history(family.answer_value):
+    if family is not None and axspa.qualifies_family_history(family.answer_value):
         linked_entries[FAMILY_HISTORY] = [_intake_timeline_entry("family_history", family)]
 
     buttock = answers.get("alternating_buttock_pain")
-    if buttock is not None and _qualifies_yes(buttock.answer_value):
+    if buttock is not None and axspa.qualifies_yes(buttock.answer_value):
         linked_entries[ALTERNATING_BUTTOCK_PAIN] = [
             _intake_timeline_entry("alternating_buttock_pain", buttock)
         ]

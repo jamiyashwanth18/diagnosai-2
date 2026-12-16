@@ -1,0 +1,89 @@
+"""The axSpA condition pack: its recognised ASAS/SPARTAN criteria, the intake
+answer patterns that satisfy each one, and the imaging signal codes the hosted
+LLM reads from a radiology report, all kept separate from the generic
+ingestion, timeline and model code (AC-029, NFR-010). This PoC pack covers
+only axSpA; a future condition pack is a new module like this one, not a
+rebuild of the generic code (AC-030).
+
+No tier thresholds are defined yet: the risk tier this pack will feed is not
+computed anywhere in the PoC yet (it is a forward reference in the product
+story), so there is nothing to configure here until that logic exists.
+"""
+
+# The recognised ASAS/SPARTAN criteria this rules engine evaluates (AC-017): every
+# one of these always appears in a persona's case summary, each explicitly met or
+# missing, so none is ever silently omitted.
+INFLAMMATORY_BACK_PAIN_PATTERN = "Inflammatory back pain pattern"
+NSAID_RESPONSE = "NSAID response"
+FAMILY_HISTORY = "Family history"
+ALTERNATING_BUTTOCK_PAIN = "Alternating buttock pain"
+IMAGING_EVIDENCE = "Imaging evidence"
+LABORATORY_EVIDENCE = "Laboratory evidence"
+
+CRITERIA_NAMES: list[str] = [
+    INFLAMMATORY_BACK_PAIN_PATTERN,
+    NSAID_RESPONSE,
+    FAMILY_HISTORY,
+    ALTERNATING_BUTTOCK_PAIN,
+    IMAGING_EVIDENCE,
+    LABORATORY_EVIDENCE,
+]
+
+
+def qualifies_morning_stiffness(value: str) -> bool:
+    """30 minutes or more of morning stiffness is the inflammatory-range answer
+    (the "30 to 60 minutes" and "More than 60 minutes" options)."""
+    return "60 minutes" in value.lower()
+
+
+def qualifies_yes(value: str) -> bool:
+    return value.strip().lower() == "yes"
+
+
+def qualifies_nsaid_relief(value: str) -> bool:
+    return "marked" in value.lower()
+
+
+def qualifies_family_history(value: str) -> bool:
+    """Any answer naming a relative or condition counts; "no" and "not sure" don't."""
+    return value.strip().lower() not in {"", "no", "not sure"}
+
+
+# The field a DiagnosticReport entry's radiology report text is read from, when it
+# carries one.
+RADIOLOGY_REPORT_TEXT_FIELD = "conclusion"
+
+# The axSpA imaging signal codes the hosted LLM is asked to read out of one
+# radiology report of the sacroiliac joints (AC-026).
+IMAGING_SYSTEM_PROMPT = (
+    "You read one radiology report of the sacroiliac joints for axial spondyloarthritis "
+    "(axSpA). Reply with only a JSON object with these boolean keys: sacroiliitis, "
+    "iliac_side_only_sclerosis, erosions_present, bone_marrow_edema."
+)
+
+IMAGING_FINDING_KEYS = (
+    "sacroiliitis",
+    "iliac_side_only_sclerosis",
+    "erosions_present",
+    "bone_marrow_edema",
+)
+
+
+def imaging_weighs_against_axspa(findings: dict[str, bool]) -> bool:
+    """Iliac-side-only sclerosis with no erosions (AC-028's example) favors osteitis
+    condensans ilii over axSpA, so it weighs against rather than for it.
+    """
+    return bool(findings.get("iliac_side_only_sclerosis")) and not findings.get("erosions_present")
+
+
+def imaging_finding_description(findings: dict[str, bool]) -> str:
+    """The plain description one interpreted report's findings are shown under."""
+    parts = []
+    if findings.get("sacroiliitis"):
+        parts.append("sacroiliitis")
+    if findings.get("iliac_side_only_sclerosis"):
+        parts.append("iliac-side-only sclerosis")
+    parts.append("erosions present" if findings.get("erosions_present") else "no erosions")
+    if findings.get("bone_marrow_edema"):
+        parts.append("bone marrow edema")
+    return ", ".join(parts)
