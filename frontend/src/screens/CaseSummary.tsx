@@ -1,6 +1,7 @@
 // @ts-nocheck -- generated from the approved design under its JS runtime contract; not hand-written TypeScript.
 
 import React from "react";
+import { useParams } from "react-router-dom";
 
 import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
@@ -372,7 +373,16 @@ const rgba = (hex, a) => {
 
 export default function Screen() {
   const navigate = useNavigate();
-  const [personaId, setPersonaId] = React.useState("synth-hero-02");
+  // A clinician who opens a shared case link or scans its QR code arrives here with the
+  // shared persona's id in the route (AC-034); that id drives which case opens, instead
+  // of the demo-case picker below.
+  const { personaId: sharedPersonaId } = useParams();
+  const [personaId, setPersonaId] = React.useState(
+    () =>
+      (sharedPersonaId && PERSONAS.some((x) => x.id === sharedPersonaId)
+        ? sharedPersonaId
+        : null) || "synth-hero-02",
+  );
   const [tab, setTab] = React.useState("evidence");
   const [loading, setLoading] = React.useState(true);
   const [source, setSource] = React.useState(null);

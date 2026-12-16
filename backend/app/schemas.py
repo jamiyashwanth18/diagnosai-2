@@ -295,6 +295,39 @@ class CaseSummaryResponse(ApiModel):
     what_we_need: list[str] = []
 
 
+class WorklistRow(ApiModel):
+    """One patient's row on the clinician worklist (AC-036): its combined risk tier, a
+    one-line reason for that tier, and how many months of history are reachable for
+    them. A row whose patient is in the Insufficient history state always carries that
+    tier and never Low (AC-037).
+    """
+
+    persona_id: PersonaId
+    display_name: str
+    tier: RiskTier
+    one_line_reason: str
+    reachable_history_months: int
+
+
+class WorklistResponse(ApiModel):
+    """What GET /worklist returns: every scored patient, sorted by risk tier from
+    highest to lowest (AC-036).
+    """
+
+    rows: list[WorklistRow]
+
+
+class ShareResponse(ApiModel):
+    """What POST /personas/{id}/share returns: a shareable link and a QR code image
+    link for the patient's prepared case (AC-033), so a clinician who opens the link
+    or scans the code reaches the clinician case view for that patient (AC-034). No
+    real EHR inbox or referral-network integration is involved.
+    """
+
+    share_url: str
+    qr_png_url: str
+
+
 class VisitPrepResponse(ApiModel):
     """What GET /personas/{id}/visit-prep returns: a plain-language account of the
     patient's timeline, the patterns worth raising with the clinician, and suggested

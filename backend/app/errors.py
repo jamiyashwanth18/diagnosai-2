@@ -19,6 +19,9 @@ class ApiError(NamedTuple):
 NOT_SIGNED_IN = ApiError(status.HTTP_401_UNAUTHORIZED, "Sign in first.")
 PERSONA_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Persona not found.")
 
+# GET /worklist: a signed-in caller who is not a clinician may not view the worklist.
+CLINICIAN_ONLY = ApiError(status.HTTP_403_FORBIDDEN, "Only a clinician may view the worklist.")
+
 # POST /auth/redeem: the invite link cannot be used (expired or already redeemed).
 INVITE_INVALID = ApiError(
     status.HTTP_400_BAD_REQUEST,
@@ -58,3 +61,10 @@ PERSONA_NOT_SCORED = ApiError(
 # GET /personas/{id}/evidence/{evidence_id}/source: the evidence item id does not match
 # any evidence item for this persona.
 EVIDENCE_NOT_FOUND = ApiError(status.HTTP_404_NOT_FOUND, "Evidence item not found.")
+
+# POST /personas/{id}/share: the case cannot be shared until the patient's visit-prep
+# summary is complete.
+SHARE_NOT_READY = ApiError(
+    status.HTTP_400_BAD_REQUEST,
+    "Complete the visit-prep summary before sharing this case.",
+)

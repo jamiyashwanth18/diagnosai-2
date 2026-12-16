@@ -3,6 +3,7 @@ pipeline, and the business logic behind invite redemption, persona picks and the
 persona-pick screen's listing.
 """
 
+import base64
 import csv
 import io
 import json
@@ -13,6 +14,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import joblib
+import qrcode
 from fastapi import HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -26,6 +28,7 @@ from app.errors import (
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
     PERSONA_NOT_SCORED,
+    SHARE_NOT_READY,
     VISIT_PREP_INTAKE_INCOMPLETE,
 )
 from app.models import (
@@ -58,9 +61,12 @@ from app.schemas import (
     RedeemRequest,
     RedeemResponse,
     RiskTier,
+    ShareResponse,
     TimelineEntry,
     TrainModelResponse,
     VisitPrepResponse,
+    WorklistResponse,
+    WorklistRow,
 )
 
 SERVICES = {
@@ -69,6 +75,14 @@ SERVICES = {
 
 # How long a redeemed session (invite link or persona pick) stays valid.
 SESSION_LIFETIME = timedelta(hours=12)
+
+# How long a share link (AC-033) stays valid before a clinician must be shared a new one.
+SHARE_LINK_LIFETIME = timedelta(days=30)
+
+# The patient-facing web app's public origin, used to build the shareable link
+# (AC-033). A clinician opening it is expected to land on a screen that reads its
+# token and calls POST /auth/redeem with it.
+PUBLIC_WEB_BASE_URL = os.getenv("PUBLIC_WEB_BASE_URL", "https://app.diagnosai.example").rstrip("/")
 
 
 def configured_services() -> dict[str, bool]:
@@ -1186,6 +1200,114 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     )
 
 
+def _one_line_reason(
+    *,
+    tier: RiskTier,
+    counter_evidence_present: bool,
+) -> str:
+    """The single-sentence reason shown for a worklist row's tier (AC-036), mirroring
+    the branches _combine_risk_tier used to reach it so the two never disagree. The
+    worklist only ever reaches Insufficient history through a too-short or too-sparse
+    reachable history (AC-037), never through an incomplete intake.
+    """
+    if tier == RiskTier.INSUFFICIENT_HISTORY:
+        return "Reachable history too short to score confidently"
+    if tier == RiskTier.HIGH:
+        return "Meets ASAS criteria with strong inflammatory pattern"
+    if tier == RiskTier.MODERATE:
+        if counter_evidence_present:
+            return "Positive symptom pattern but imaging findings weigh against axSpA"
+        return "Some inflammatory signals found but not enough to confirm axSpA"
+    return "No significant inflammatory signals found"
+
+
+def _reachable_history_months(session: Session, persona: Persona) -> int:
+    """How many months of history are reachable for this persona (AC-036): the span
+    from the point before which no records are reachable (AC-008), or the earliest
+    reachable record when the persona carries no such cutoff, to its latest dated
+    record, claim or intake entry. Zero when the persona has no dated entries yet.
+    """
+    real_entries = [entry for entry in get_timeline(session, persona) if not entry.is_gap]
+    if not real_entries:
+        return 0
+    start = (
+        persona.records_reachable_from
+        if persona.records_reachable_from is not None
+        else min(entry.date for entry in real_entries)
+    )
+    end = max(entry.date for entry in real_entries)
+    if end < start:
+        end = start
+    days = (end - start).total_seconds() / 86400
+    return round(days / 30.44)
+
+
+# Sort position for each tier on the worklist (AC-036): most urgent first. Insufficient
+# history sorts last -- it is not a risk level, so it is never ranked above Low (AC-037).
+_WORKLIST_TIER_ORDER: dict[RiskTier, int] = {
+    RiskTier.HIGH: 0,
+    RiskTier.MODERATE: 1,
+    RiskTier.LOW: 2,
+    RiskTier.INSUFFICIENT_HISTORY: 3,
+}
+
+
+def get_worklist(session: Session) -> WorklistResponse:
+    """Every ingested patient, sorted by combined risk tier from highest to lowest
+    (AC-036), each row showing the tier, a one-line reason and how many months of
+    history are reachable. A patient in the Insufficient history state is always
+    shown as such and never as Low (AC-037).
+    """
+    personas = session.scalars(
+        select(Persona).where(Persona.ingested_at.is_not(None)).order_by(Persona.id)
+    ).all()
+
+    rows: list[WorklistRow] = []
+    for persona in personas:
+        # Unlike the case summary's tier (AC-024), the worklist's Insufficient history
+        # (AC-037) is driven only by a too-short or too-sparse reachable history, never
+        # by an incomplete intake: an ingested patient who has not done intake yet still
+        # gets a Low/Moderate/High tier from whatever rules and model signal exist.
+        risk_result = _latest_risk_result(session, persona)
+        model_score = risk_result.model_score if risk_result is not None else None
+
+        criteria = evaluate_criteria(session, persona)
+        met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
+
+        evaluated_at = datetime.now(UTC)
+        _, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
+        counter_evidence_present = bool(evidence_against_rows)
+
+        history_span_days = _reachable_history_span_days(session, persona)
+        history_insufficient = (
+            history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS
+        )
+
+        tier = _combine_risk_tier(
+            met_criteria_count=met_criteria_count,
+            model_score=model_score,
+            counter_evidence_present=counter_evidence_present,
+            intake_complete=True,
+            history_insufficient=history_insufficient,
+        )
+        reason = _one_line_reason(
+            tier=tier,
+            counter_evidence_present=counter_evidence_present,
+        )
+        rows.append(
+            WorklistRow(
+                persona_id=PersonaId(persona.id),
+                display_name=persona.display_name,
+                tier=tier,
+                one_line_reason=reason,
+                reachable_history_months=_reachable_history_months(session, persona),
+            )
+        )
+
+    rows.sort(key=lambda row: _WORKLIST_TIER_ORDER[row.tier])
+    return WorklistResponse(rows=rows)
+
+
 # Plain-language text for the visit-prep summary (AC-031), one per recognised
 # criterion an intake pattern can satisfy (CRITERIA_NAMES), with no disease name and
 # no risk language anywhere (AC-032, NFR-006): only what the patient told us, in their
@@ -1316,6 +1438,52 @@ def get_evidence_source(
     return EvidenceSourceResponse(
         date=row.date, description=row.source, provenance=ProvenanceTag(row.provenance)
     )
+
+
+def _qr_png_data_url(data: str) -> str:
+    """A QR code PNG, inlined as a data URL, so the response carries the image itself
+    rather than naming a file the caller must separately fetch (AC-033).
+    """
+    image = qrcode.make(data)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
+def share_case(session: Session, persona: Persona) -> ShareResponse:
+    """Generate a shareable link and a QR code for the patient's prepared case
+    (AC-033): an invite bound to this persona with role clinician, so a clinician who
+    opens the link or scans the code and calls POST /auth/redeem with its token reaches
+    the clinician case view for this persona (AC-034), with no real EHR inbox or
+    referral-network integration involved. Raises SHARE_NOT_READY when the patient's
+    intake, and so the visit-prep summary, is not yet complete.
+    """
+    answered_keys = {
+        row.question_key
+        for row in session.scalars(
+            select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)
+        ).all()
+    }
+    if any(q.key not in answered_keys for q in INTAKE_QUESTIONS):
+        raise HTTPException(*SHARE_NOT_READY)
+
+    now = datetime.now(UTC)
+    token = f"share-tok-{secrets.token_urlsafe(16)}"
+    session.add(
+        Invite(
+            id=str(uuid4()),
+            token=token,
+            persona_id=persona.id,
+            role=PersonaRole.CLINICIAN.value,
+            expires_at=now + SHARE_LINK_LIFETIME,
+            redeemed_at=None,
+            created_at=now,
+        )
+    )
+    session.flush()
+    share_url = f"{PUBLIC_WEB_BASE_URL}/share/{token}"
+    return ShareResponse(share_url=share_url, qr_png_url=_qr_png_data_url(share_url))
 
 
 def score_persona(session: Session, persona: Persona) -> RiskResult:

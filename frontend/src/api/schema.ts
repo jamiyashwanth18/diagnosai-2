@@ -292,6 +292,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Share Persona
+         * @description Generate a shareable link and a QR code for the patient's prepared case
+         *     (AC-033), so a clinician who opens the link or scans the code reaches the
+         *     clinician case view for that patient (AC-034); no real EHR inbox or
+         *     referral-network integration is involved. Raises SHARE_NOT_READY when the
+         *     patient's visit-prep summary is not yet complete.
+         */
+        post: operations["share_persona_personas__id__share_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/model/train": {
         parameters: {
             query?: never;
@@ -306,6 +330,27 @@ export interface paths {
          * @description Train a boosted-tree model server-side on the supplied labeled synthetic cohort.
          */
         post: operations["train_model_model_train_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/worklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Worklist
+         * @description Patients sorted by risk tier, each with its one-line reason and reachable
+         *     history (AC-036, AC-037).
+         */
+        get: operations["get_worklist_worklist_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -629,6 +674,19 @@ export interface components {
          */
         RiskTier: "High" | "Moderate" | "Low" | "Insufficient history";
         /**
+         * ShareResponse
+         * @description What POST /personas/{id}/share returns: a shareable link and a QR code image
+         *     link for the patient's prepared case (AC-033), so a clinician who opens the link
+         *     or scans the code reaches the clinician case view for that patient (AC-034). No
+         *     real EHR inbox or referral-network integration is involved.
+         */
+        ShareResponse: {
+            /** Shareurl */
+            shareUrl: string;
+            /** Qrpngurl */
+            qrPngUrl: string;
+        };
+        /**
          * SkippedResourceCount
          * @description One unsupported FHIR resource type found in the bundle, and how many entries of it.
          */
@@ -706,6 +764,32 @@ export interface components {
             patternsToRaise: string[];
             /** Questionstoask */
             questionsToAsk: string[];
+        };
+        /**
+         * WorklistResponse
+         * @description What GET /worklist returns: every scored patient, sorted by risk tier from
+         *     highest to lowest (AC-036).
+         */
+        WorklistResponse: {
+            /** Rows */
+            rows: components["schemas"]["WorklistRow"][];
+        };
+        /**
+         * WorklistRow
+         * @description One patient's row on the clinician worklist (AC-036): its combined risk tier, a
+         *     one-line reason for that tier, and how many months of history are reachable for
+         *     them. A row whose patient is in the Insufficient history state always carries that
+         *     tier and never Low (AC-037).
+         */
+        WorklistRow: {
+            personaId: components["schemas"]["PersonaId"];
+            /** Displayname */
+            displayName: string;
+            tier: components["schemas"]["RiskTier"];
+            /** Onelinereason */
+            oneLineReason: string;
+            /** Reachablehistorymonths */
+            reachableHistoryMonths: number;
         };
     };
     responses: never;
@@ -1295,6 +1379,58 @@ export interface operations {
             };
         };
     };
+    share_persona_personas__id__share_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareResponse"];
+                };
+            };
+            /** @description Complete the visit-prep summary before sharing this case. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     train_model_model_train_post: {
         parameters: {
             query?: never;
@@ -1332,6 +1468,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    get_worklist_worklist_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorklistResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a clinician may view the worklist. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

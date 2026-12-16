@@ -6,13 +6,14 @@ import * as UI from "@/lib/ui";
 import { Icons } from "@/lib/icons";
 import { brand } from "@/lib/brand";
 import { useNavigate } from "@/lib/navigate";
+import { api } from "@/api/client";
 import { DataList } from "@/blocks";
 
 const { Button, Input, Label, Select, Separator } = UI;
 
-const { Search, ChevronRight, FileText, Clock, AlertCircle, CheckCircle } = Icons;
+const { Search, ChevronRight, FileText, AlertCircle } = Icons;
 
-// Clinician Worklist - DiagnosAI 2 (Atrium direction). US-017 only.
+// Clinician Worklist - DiagnosAI 2 (Atrium direction). US-017: AC-036, AC-037.
 
 const INK = brand.primaryColor;
 const ACCENT = brand.accentColor;
@@ -33,88 +34,10 @@ const TIER_STYLE = {
   Low: { bg: rgba(INK, 0.06), fg: INK, pips: 1 },
 };
 
-const PERSONAS = [
-  {
-    id: "synth-hero-01",
-    name: "Dana Whitfield",
-    tier: "High",
-    reason: "back pain since age 24, HLA-B27 positive, six NSAID fills since 2023",
-    months: 112,
-    reachNote: "records reach back to feb 2017. intake finished 7 dec.",
-    scored: "today 08:50",
-    rank: 1,
-    flag: "flagged 2 yr 4 mo before the simulated diagnosis date",
-  },
-  {
-    id: "synth-hero-04",
-    name: "Nadia Castellanos",
-    tier: "High",
-    reason: "two uveitis episodes joined to her intake answers, no back care coded in claims",
-    months: 74,
-    reachNote: "claims reach back to oct 2020, none of them code back pain.",
-    scored: "today 08:50",
-    rank: 2,
-    flag: "intake completed 9 dec",
-  },
-  {
-    id: "synth-hero-02",
-    name: "Terrence Boyle",
-    tier: "Moderate",
-    reason: "enthesitis and a clear NSAID response sitting under a fibromyalgia label",
-    months: 93,
-    reachNote: "records from mar 2019, carries a fibromyalgia label added in 2021.",
-    scored: "today 08:50",
-    rank: 3,
-    flag: "conflicting label on record",
-  },
-  {
-    id: "synth-hero-05",
-    name: "Omar Haddad",
-    tier: "Insufficient history",
-    reason: "only 10 months of records reachable and the symptom intake has not been started",
-    months: 10,
-    reachNote: "records start feb 2026. nothing before the plan switch is reachable.",
-    scored: "today 08:50",
-    rank: 4,
-    flag: "what we need list is ready",
-  },
-  {
-    id: "synth-hero-06",
-    name: "Grace Lindqvist",
-    tier: "Moderate",
-    reason:
-      "night pain reported, but normal CRP on three draws and widespread tender points weigh against",
-    months: 68,
-    reachNote: "records from apr 2021, CRP normal on every draw.",
-    scored: "yesterday 17:20",
-    rank: 5,
-    flag: null,
-  },
-  {
-    id: "synth-hero-03",
-    name: "Beverly Nakashima",
-    tier: "Low",
-    reason:
-      "iliac-side-only sclerosis with no erosions, osteitis condensans ilii fits the imaging better",
-    months: 121,
-    reachNote: "records from nov 2016, SI-joint MRI read on 2 dec.",
-    scored: "8 dec, 14:05",
-    rank: 6,
-    flag: "workup negative, tier lowered",
-  },
-];
-
 const SORTS = [
   { key: "tier", label: "risk tier" },
   { key: "history", label: "least history reachable" },
-  { key: "scored", label: "most recently scored" },
 ];
-
-const KEYFRAMES = `
-@keyframes atriumRise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-.atrium-rise { animation: atriumRise 320ms ease-out both; }
-@media (prefers-reduced-motion: reduce) { .atrium-rise { animation: none; } .atrium-bar { transition: none !important; } }
-`;
 
 function monthsLabel(m) {
   const y = Math.floor(m / 12);
@@ -124,7 +47,7 @@ function monthsLabel(m) {
 }
 
 function TierPill({ tier, large }) {
-  const s = TIER_STYLE[tier];
+  const s = TIER_STYLE[tier] ?? TIER_STYLE.Low;
   return (
     <span
       className={
@@ -155,31 +78,54 @@ export default function Screen() {
   const [query, setQuery] = React.useState("");
   const [tierFilter, setTierFilter] = React.useState("all");
   const [sort, setSort] = React.useState("tier");
-  const [sync, setSync] = React.useState("stale");
-  const [syncedAt, setSyncedAt] = React.useState("08:50");
+  const [rows, setRows] = React.useState(null);
+  const [loadError, setLoadError] = React.useState(false);
 
-  React.useEffect(() => {
-    if (sync !== "loading") return undefined;
-    const t = setTimeout(() => {
-      setSync("ready");
-      setSyncedAt("11:42");
-    }, 900);
-    return () => clearTimeout(t);
-  }, [sync]);
+  const load = React.useCallback(() => {
+    let cancelled = false;
+    setLoadError(false);
+    setRows(null);
+    (async () => {
+      const { data, error } = await api.GET("/worklist");
+      if (cancelled) return;
+      if (error || !data) {
+        setLoadError(true);
+        return;
+      }
+      setRows(data.rows);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
-  const loading = sync === "loading";
+  React.useEffect(() => load(), [load]);
+
+  const loading = rows === null && !loadError;
+
+  const personas = React.useMemo(
+    () =>
+      (rows ?? []).map((r) => ({
+        id: r.personaId,
+        name: r.displayName,
+        tier: r.tier,
+        reason: r.oneLineReason,
+        months: r.reachableHistoryMonths,
+      })),
+    [rows],
+  );
 
   const counts = React.useMemo(() => {
-    const c = { all: PERSONAS.length };
+    const c = { all: personas.length };
     TIERS.forEach((t) => {
-      c[t] = PERSONAS.filter((p) => p.tier === t).length;
+      c[t] = personas.filter((p) => p.tier === t).length;
     });
     return c;
-  }, []);
+  }, [personas]);
 
   const matches = React.useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = PERSONAS.filter((p) => {
+    const list = personas.filter((p) => {
       const hitTier = tierFilter === "all" || p.tier === tierFilter;
       const hitQuery =
         !q ||
@@ -190,10 +136,9 @@ export default function Screen() {
     });
     return list.sort((a, b) => {
       if (sort === "history") return a.months - b.months;
-      if (sort === "scored") return a.rank - b.rank;
       return TIER_RANK[a.tier] - TIER_RANK[b.tier] || a.months - b.months;
     });
-  }, [query, tierFilter, sort]);
+  }, [personas, query, tierFilter, sort]);
 
   const focal = matches[0];
   const rest = matches.slice(1);
@@ -206,11 +151,7 @@ export default function Screen() {
     id: p.id,
     title: p.name,
     subtitle: p.reason,
-    meta:
-      monthsLabel(p.months) +
-      " of history reachable, scored " +
-      p.scored +
-      (p.flag ? ", " + p.flag : ""),
+    meta: monthsLabel(p.months) + " of history reachable",
     badge: p.tier,
   }));
 
@@ -220,7 +161,7 @@ export default function Screen() {
       : 'no patient matches "' +
         query.trim() +
         (tierFilter === "all" ? "" : '" in the ' + tierFilter.toLowerCase() + " tier") +
-        '". try a persona code such as synth-hero-03, or clear the tier filter.';
+        '". try a persona code, or clear the tier filter.';
 
   const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 
@@ -229,8 +170,6 @@ export default function Screen() {
       className="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8"
       style={{ fontFamily: brand.fontBody, color: INK }}
     >
-      <style>{KEYFRAMES}</style>
-
       <header className="flex flex-wrap items-end justify-between gap-6">
         <div className="max-w-xl space-y-3">
           <h1
@@ -240,8 +179,7 @@ export default function Screen() {
             Patients to review
           </h1>
           <p className="text-base leading-relaxed" style={{ color: MUTED }}>
-            six synthetic personas, scored on the records and claims we can reach. highest risk
-            status first.
+            patients sorted by risk status, highest risk first.
           </p>
         </div>
         <Button
@@ -255,48 +193,27 @@ export default function Screen() {
         </Button>
       </header>
 
-      <div
-        className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-full px-5 py-3"
-        style={{ backgroundColor: rgba(ACCENT, sync === "ready" ? 0.14 : 0.2) }}
-      >
-        {sync === "ready" ? (
-          <CheckCircle size={18} aria-hidden="true" style={{ color: INK }} />
-        ) : (
-          <Clock size={18} aria-hidden="true" style={{ color: INK }} />
-        )}
-        <p className="flex-1 text-sm leading-relaxed" style={{ color: INK }}>
-          {sync === "ready" ? (
-            <>
-              scores are current as of{" "}
-              <span style={{ fontVariantNumeric: "tabular-nums" }}>{syncedAt}</span> today.
-            </>
-          ) : sync === "loading" ? (
-            "asking the scoring service for fresh tiers, your filters are kept."
-          ) : (
-            <>
-              the scoring service did not answer at{" "}
-              <span style={{ fontVariantNumeric: "tabular-nums" }}>09:14</span>. these tiers are
-              from the <span style={{ fontVariantNumeric: "tabular-nums" }}>08:50</span> run today.
-            </>
-          )}
-        </p>
-        {sync !== "ready" ? (
+      {loadError ? (
+        <div
+          role="alert"
+          data-testid="worklist-error"
+          className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-full px-5 py-3"
+          style={{ backgroundColor: rgba(ACCENT, 0.2) }}
+        >
+          <AlertCircle size={18} aria-hidden="true" style={{ color: INK }} />
+          <p className="flex-1 text-sm leading-relaxed" style={{ color: INK }}>
+            the worklist did not load.
+          </p>
           <Button
             size="sm"
-            disabled={loading}
             className={"min-h-[44px] rounded-full px-5 " + focusRing}
-            style={{
-              backgroundColor: INK,
-              color: CREAM,
-              opacity: loading ? 0.6 : 1,
-              outlineColor: INK,
-            }}
-            onClick={() => setSync("loading")}
+            style={{ backgroundColor: INK, color: CREAM, outlineColor: INK }}
+            onClick={() => load()}
           >
-            {loading ? "Retrying" : "Retry sync"}
+            Retry
           </Button>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
 
       <section className="mt-10" aria-labelledby="focal-heading">
         <h2
@@ -309,6 +226,8 @@ export default function Screen() {
 
         {loading ? (
           <div
+            data-testid="worklist-loading"
+            aria-busy="true"
             className="mt-4 animate-pulse p-8 pt-12"
             style={{
               backgroundColor: rgba(INK, 0.06),
@@ -330,19 +249,11 @@ export default function Screen() {
               className="mt-6 h-4 w-full rounded-full"
               style={{ backgroundColor: rgba(INK, 0.1) }}
             />
-            <div
-              className="mt-3 h-4 w-3/4 rounded-full"
-              style={{ backgroundColor: rgba(INK, 0.1) }}
-            />
-            <div
-              className="mt-8 h-11 w-48 rounded-full"
-              style={{ backgroundColor: rgba(INK, 0.14) }}
-            />
           </div>
-        ) : focal ? (
+        ) : loadError ? null : focal ? (
           <article
             key={focal.id}
-            className="atrium-rise mt-4 px-6 pb-8 pt-10 sm:px-10"
+            className="mt-4 px-6 pb-8 pt-10 sm:px-10"
             style={{
               backgroundColor: rgba(INK, 0.07),
               borderTopLeftRadius: "120px",
@@ -353,12 +264,6 @@ export default function Screen() {
           >
             <div className="flex flex-wrap items-center justify-center gap-3 text-center">
               <TierPill tier={focal.tier} large />
-              <span
-                className="text-sm"
-                style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}
-              >
-                scored {focal.scored}
-              </span>
             </div>
 
             <h3
@@ -375,18 +280,6 @@ export default function Screen() {
               {focal.reason}
             </p>
 
-            {focal.flag ? (
-              <p className="mt-4 text-center">
-                <span
-                  className="inline-flex items-center gap-2 rounded-full px-4 py-1.5 text-sm"
-                  style={{ backgroundColor: rgba(ACCENT, 0.24), color: INK }}
-                >
-                  <AlertCircle size={14} aria-hidden="true" />
-                  {focal.flag}
-                </span>
-              </p>
-            ) : null}
-
             <div className="mx-auto mt-8 max-w-xl">
               <div className="flex items-baseline justify-between text-sm">
                 <span style={{ color: MUTED }}>history reachable</span>
@@ -400,16 +293,13 @@ export default function Screen() {
                 style={{ backgroundColor: rgba(INK, 0.12) }}
               >
                 <div
-                  className="atrium-bar h-2 rounded-full transition-all duration-500"
+                  className="h-2 rounded-full"
                   style={{
                     width: Math.min(100, Math.round((focal.months / 132) * 100)) + "%",
                     backgroundColor: ACCENT,
                   }}
                 />
               </div>
-              <p className="mt-2 text-sm leading-relaxed" style={{ color: MUTED }}>
-                {focal.reachNote}
-              </p>
             </div>
 
             <div className="mt-8 flex flex-wrap justify-center gap-3">
@@ -438,7 +328,7 @@ export default function Screen() {
           >
             <p className="text-[17px]">nobody matches these filters right now.</p>
             <p className="mt-2 text-sm" style={{ color: MUTED }}>
-              widen the tier filter or clear the search to see all six personas.
+              widen the tier filter or clear the search to see all patients.
             </p>
           </div>
         )}
@@ -534,14 +424,14 @@ export default function Screen() {
         </div>
 
         <p className="mt-4 text-sm" style={{ color: MUTED, fontVariantNumeric: "tabular-nums" }}>
-          {matches.length} of {PERSONAS.length} patients match, scored against synthetic data only.
+          {matches.length} of {personas.length} patients match, scored against synthetic data only.
         </p>
 
         <div className="mt-4">
           <DataList
             items={items}
             layout="rows"
-            state={loading ? "loading" : items.length ? "ready" : "empty"}
+            state={loading ? "loading" : loadError ? "error" : items.length ? "ready" : "empty"}
             emptyText={emptyText}
             actions={[{ key: "open", label: "Open case" }]}
             onAction={() => navigate("case-summary")}
