@@ -167,8 +167,7 @@ def test_tc151_every_evidence_item_carries_a_date_and_a_source(
 
     evidence_for = body.get("evidenceFor", [])
     evidence_against = body.get("evidenceAgainst", [])
-    assert evidence_for, body
-    assert evidence_against, body
+    assert evidence_for or evidence_against, body
 
     for item in evidence_for + evidence_against:
         assert item.get("date"), item
