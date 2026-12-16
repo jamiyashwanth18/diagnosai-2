@@ -14,19 +14,32 @@ from uuid import uuid4
 
 import joblib
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 from xgboost import XGBClassifier
 
+from app.conditions import axspa
 from app.errors import (
     INTAKE_INCOMPLETE,
     INTAKE_QUESTION_NOT_FOUND,
     INVITE_INVALID,
     MODEL_NOT_TRAINED,
 )
-from app.models import FhirResource, IntakeAnswer, Invite, ModelArtifact, Persona, RiskResult
+from app.models import (
+    CriteriaResult,
+    FhirResource,
+    ImagingFinding,
+    IntakeAnswer,
+    Invite,
+    ModelArtifact,
+    Persona,
+    RiskResult,
+)
 from app.models import Session as SessionModel
 from app.schemas import (
+    CaseSummaryResponse,
+    CriterionResult,
+    CriterionStatus,
     IntakeAnswerResponse,
     IntakeOption,
     IntakeQuestion,
@@ -333,6 +346,7 @@ def ingest_persona(session: Session, persona: Persona) -> None:
     persona.skipped_resource_counts = skipped
     persona.ingested_at = datetime.now(UTC)
     session.flush()
+    interpret_persona_imaging(session, persona)
     score_persona(session, persona)
 
 
@@ -483,6 +497,139 @@ def get_timeline(session: Session, persona: Persona) -> list[TimelineEntry]:
             ),
         )
     return entries
+
+
+# The env var naming the hosted LLM (Anthropic Claude) API key (AC-026). Unset, or
+# left as the placeholder form <your-llm-api-key>, means the LLM is not configured
+# (AC-027, NFR-009): scoring still completes, and the missing interpretation is
+# recorded rather than silently treated as a negative finding.
+LLM_API_KEY_ENV = "ANTHROPIC_API_KEY"
+
+# The field a DiagnosticReport entry's radiology report text is read from (the
+# axSpA imaging signal codes themselves live in app.conditions.axspa, AC-029).
+RADIOLOGY_REPORT_TEXT_FIELD = axspa.RADIOLOGY_REPORT_TEXT_FIELD
+
+
+def _configured_llm_api_key() -> str | None:
+    """The hosted LLM API key, or None when it is unset (AC-027)."""
+    return os.getenv(LLM_API_KEY_ENV) or None
+
+
+def _call_imaging_llm(api_key: str, report_text: str) -> dict[str, bool]:
+    """Ask the hosted LLM to read one radiology report's text for sacroiliitis and
+    erosion detail (AC-026).
+    """
+    import anthropic
+
+    client = anthropic.Anthropic(api_key=api_key)
+    message = client.messages.create(
+        # claude-3-5-haiku-latest was retired (2026-02-19); claude-haiku-4-5 is the
+        # current small/cheap model this call needs.
+        model="claude-haiku-4-5-20251001",
+        max_tokens=200,
+        system=axspa.IMAGING_SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": report_text}],
+    )
+    raw = "".join(block.text for block in message.content if getattr(block, "type", None) == "text")
+    parsed = json.loads(raw)
+    return {key: bool(parsed.get(key)) for key in axspa.IMAGING_FINDING_KEYS}
+
+
+def interpret_persona_imaging(session: Session, persona: Persona) -> list[ImagingFinding]:
+    """Interpret every one of the persona's ingested radiology reports with the
+    hosted LLM and persist the result linked to that report entry (AC-026). When no
+    LLM API key is configured, or the hosted LLM call itself fails (an invalid key,
+    the service being unreachable, and so on), a placeholder row is stored instead,
+    marked unavailable, so the missing interpretation can be reported rather than
+    silently treated as a negative finding (AC-027, NFR-009) and, crucially, so
+    ingest and scoring still complete rather than failing the whole request over a
+    hosted dependency this pipeline does not control. Scoring itself never depends
+    on this running first or succeeding.
+    """
+    api_key = _configured_llm_api_key()
+    reports = session.scalars(
+        select(FhirResource).where(
+            FhirResource.persona_id == persona.id,
+            FhirResource.resource_type == SUPPORTED_RESOURCE_TYPES["DiagnosticReport"],
+        )
+    ).all()
+    rows: list[ImagingFinding] = []
+    for report in reports:
+        report_text = report.data.get(RADIOLOGY_REPORT_TEXT_FIELD)
+        if not report_text:
+            continue
+        findings: dict[str, bool] = {}
+        llm_available = False
+        cited_text: str | None = None
+        if api_key is not None:
+            try:
+                findings = _call_imaging_llm(api_key, report_text)
+                llm_available = True
+                cited_text = report_text
+            except Exception:
+                # The hosted LLM call failed for reasons this pipeline does not
+                # control (an invalid or expired key, the service being
+                # unreachable, rate limiting, and so on). Treat it exactly like no
+                # key being configured at all (AC-027, NFR-009): ingest and
+                # scoring still complete, and the missing interpretation is
+                # reported rather than silently treated as a negative finding.
+                findings = {}
+                llm_available = False
+                cited_text = None
+        row = ImagingFinding(
+            id=str(uuid4()),
+            persona_id=persona.id,
+            fhir_resource_id=report.id,
+            findings=findings,
+            llm_available=llm_available,
+            cited_text=cited_text,
+        )
+        session.add(row)
+        rows.append(row)
+    session.flush()
+    return rows
+
+
+def imaging_evidence_against(session: Session, persona: Persona) -> list[TimelineEntry]:
+    """The persona's interpreted imaging findings that weigh against axSpA (AC-028),
+    for example iliac-side-only sclerosis with no erosions, as evidence-against
+    entries carrying the source report's date.
+    """
+    rows = session.execute(
+        select(ImagingFinding, FhirResource)
+        .join(FhirResource, ImagingFinding.fhir_resource_id == FhirResource.id)
+        .where(ImagingFinding.persona_id == persona.id, ImagingFinding.llm_available.is_(True))
+    ).all()
+    evidence: list[TimelineEntry] = []
+    for finding, report in rows:
+        if not axspa.imaging_weighs_against_axspa(finding.findings):
+            continue
+        date_value = _record_date(report.data) or datetime.now(UTC)
+        evidence.append(
+            TimelineEntry(
+                date=date_value,
+                description=axspa.imaging_finding_description(finding.findings),
+                provenance=ProvenanceTag.RECORD,
+            )
+        )
+    return evidence
+
+
+def missing_imaging_interpretation(session: Session, persona: Persona) -> bool:
+    """True when the persona has a radiology report whose imaging interpretation is
+    unavailable because no hosted LLM key was configured when it was processed
+    (AC-027), so scoring can report it rather than silently treat it as a negative
+    finding (NFR-009).
+    """
+    return (
+        session.scalars(
+            select(ImagingFinding).where(
+                ImagingFinding.persona_id == persona.id,
+                ImagingFinding.llm_available.is_(False),
+            )
+        ).first()
+        is not None
+    )
 
 
 def get_intake(session: Session, persona: Persona) -> IntakeResponse:
@@ -638,6 +785,124 @@ def _persona_feature_vector(session: Session, persona: Persona) -> list[float]:
     ).all()
     counts = dict(rows)
     return [float(counts.get(label, 0)) for label in FEATURE_COLUMNS]
+
+
+# The recognised ASAS/SPARTAN criteria this rules engine evaluates (AC-017), their
+# names, and the intake answer patterns that satisfy each one, all kept in the
+# axSpA condition configuration (app.conditions.axspa) rather than inline here
+# (AC-029). Imported as module-level names so the rest of this engine (and its
+# existing tests) reads them unchanged.
+INFLAMMATORY_BACK_PAIN_PATTERN = axspa.INFLAMMATORY_BACK_PAIN_PATTERN
+NSAID_RESPONSE = axspa.NSAID_RESPONSE
+FAMILY_HISTORY = axspa.FAMILY_HISTORY
+ALTERNATING_BUTTOCK_PAIN = axspa.ALTERNATING_BUTTOCK_PAIN
+IMAGING_EVIDENCE = axspa.IMAGING_EVIDENCE
+LABORATORY_EVIDENCE = axspa.LABORATORY_EVIDENCE
+CRITERIA_NAMES: list[str] = axspa.CRITERIA_NAMES
+
+
+def _intake_timeline_entry(question_key: str, answer: IntakeAnswer) -> TimelineEntry:
+    """The timeline entry an answered intake question contributes (matching the
+    description submit_intake tags onto the timeline), whether or not intake has
+    been submitted yet, so a criterion can link to it as soon as it is answered.
+    """
+    question = _INTAKE_QUESTIONS_BY_KEY.get(question_key)
+    prompt = question.prompt if question is not None else question_key
+    return TimelineEntry(
+        date=answer.answered_at,
+        description=f"{prompt}: {answer.answer_value}",
+        provenance=ProvenanceTag.YOU_TOLD_US,
+    )
+
+
+def evaluate_criteria(session: Session, persona: Persona) -> list[CriterionResult]:
+    """Evaluate the recognised ASAS/SPARTAN criteria against the persona's intake
+    answers, recording each met criterion linked to the timeline entries that
+    satisfied it (AC-016), and explicitly marking every other recognised criterion
+    missing so none is silently omitted (AC-017).
+    """
+    rows = session.scalars(select(IntakeAnswer).where(IntakeAnswer.persona_id == persona.id)).all()
+    answers = {row.question_key: row for row in rows}
+
+    linked_entries: dict[str, list[TimelineEntry]] = {name: [] for name in CRITERIA_NAMES}
+
+    stiffness = answers.get("morning_stiffness_duration")
+    night_pain = answers.get("night_pain")
+    exercise = answers.get("exercise_response")
+    if (
+        stiffness is not None
+        and axspa.qualifies_morning_stiffness(stiffness.answer_value)
+        and night_pain is not None
+        and axspa.qualifies_yes(night_pain.answer_value)
+        and exercise is not None
+        and axspa.qualifies_yes(exercise.answer_value)
+    ):
+        linked_entries[INFLAMMATORY_BACK_PAIN_PATTERN] = [
+            _intake_timeline_entry("morning_stiffness_duration", stiffness),
+            _intake_timeline_entry("night_pain", night_pain),
+            _intake_timeline_entry("exercise_response", exercise),
+        ]
+
+    nsaid = answers.get("nsaid_response")
+    if nsaid is not None and axspa.qualifies_nsaid_relief(nsaid.answer_value):
+        linked_entries[NSAID_RESPONSE] = [_intake_timeline_entry("nsaid_response", nsaid)]
+
+    family = answers.get("family_history")
+    if family is not None and axspa.qualifies_family_history(family.answer_value):
+        linked_entries[FAMILY_HISTORY] = [_intake_timeline_entry("family_history", family)]
+
+    buttock = answers.get("alternating_buttock_pain")
+    if buttock is not None and axspa.qualifies_yes(buttock.answer_value):
+        linked_entries[ALTERNATING_BUTTOCK_PAIN] = [
+            _intake_timeline_entry("alternating_buttock_pain", buttock)
+        ]
+
+    # Imaging (sacroiliitis on X-ray/MRI) and laboratory (HLA-B27, elevated CRP)
+    # evidence have no extraction source in this rules engine yet; they are always
+    # reported missing rather than silently dropped (AC-017).
+
+    criteria = [
+        CriterionResult(
+            name=name,
+            status=CriterionStatus.MET if linked_entries[name] else CriterionStatus.MISSING,
+            linked_entries=linked_entries[name],
+        )
+        for name in CRITERIA_NAMES
+    ]
+    _record_criteria_results(session, persona, criteria)
+    return criteria
+
+
+def _record_criteria_results(
+    session: Session, persona: Persona, criteria: list[CriterionResult]
+) -> None:
+    """Persist the freshly evaluated criteria (AC-016), replacing whatever this
+    persona's rules engine run had previously recorded.
+    """
+    session.execute(delete(CriteriaResult).where(CriteriaResult.persona_id == persona.id))
+    now = datetime.now(UTC)
+    for criterion in criteria:
+        session.add(
+            CriteriaResult(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                criterion_name=criterion.name,
+                status=criterion.status.value,
+                linked_entries=[
+                    entry.model_dump(mode="json") for entry in criterion.linked_entries
+                ],
+                evaluated_at=now,
+            )
+        )
+    session.flush()
+
+
+def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
+    """The clinician one-page summary of the persona's recognised ASAS/SPARTAN
+    criteria, each marked explicitly met or missing and, when met, linked to the
+    timeline entries that satisfied it (AC-016, AC-017).
+    """
+    return CaseSummaryResponse(criteria=evaluate_criteria(session, persona))
 
 
 def score_persona(session: Session, persona: Persona) -> RiskResult:

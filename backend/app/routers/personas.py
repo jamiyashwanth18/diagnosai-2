@@ -25,6 +25,7 @@ from app.errors import (
 )
 from app.models import Persona
 from app.schemas import (
+    CaseSummaryResponse,
     IngestResponse,
     IngestSummaryResponse,
     IntakeAnswerRequest,
@@ -35,6 +36,7 @@ from app.schemas import (
     SkippedResourceCount,
     TimelineResponse,
 )
+from app.services import get_case_summary as run_get_case_summary
 from app.services import get_intake as run_get_intake
 from app.services import get_timeline, ingest_summary
 from app.services import ingest_persona as run_ingest_persona
@@ -158,5 +160,17 @@ def submit_intake(id: str, session: Annotated[Session, Depends(get_db)]) -> Inta
     """
     persona = _get_persona(session, id)
     result = run_submit_intake(session, persona)
+    session.commit()
+    return result
+
+
+@router.get("/{id}/case-summary", responses=_ERROR_RESPONSES)
+def get_case_summary(id: str, session: Annotated[Session, Depends(get_db)]) -> CaseSummaryResponse:
+    """The clinician one-page summary of the persona's recognised ASAS/SPARTAN
+    criteria, each marked explicitly met or missing and, when met, linked to the
+    timeline entries that satisfied it (AC-016, AC-017).
+    """
+    persona = _get_persona(session, id)
+    result = run_get_case_summary(session, persona)
     session.commit()
     return result

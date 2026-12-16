@@ -196,6 +196,18 @@ class IntakeAnswerResponse(ApiModel):
     next_question_key: str | None
 
 
+class ImagingFindingRead(ApiModel):
+    """One sacroiliitis/erosion finding read from a persona's radiology report by the
+    hosted LLM (AC-026), or the placeholder recorded when no LLM key is configured
+    (AC-027), linked to that report entry's date.
+    """
+
+    description: str
+    weighs_against_axspa: bool
+    report_date: datetime
+    llm_available: bool
+
+
 class IntakeSubmitResponse(ApiModel):
     """What POST /personas/{id}/intake/submit returns: whether the intake completed, and
     how many answers were added to the timeline, each tagged 'You told us'.
@@ -203,3 +215,30 @@ class IntakeSubmitResponse(ApiModel):
 
     completed: bool
     added_entries: int
+
+
+class CriterionStatus(StrEnum):
+    """Whether a recognised ASAS/SPARTAN criterion is met or missing for a persona
+    (AC-017): every recognised criterion carries one of these, never neither.
+    """
+
+    MET = "met"
+    MISSING = "missing"
+
+
+class CriterionResult(ApiModel):
+    """One recognised ASAS/SPARTAN criterion's result (AC-016, AC-017): its name, whether
+    it is met or missing, and, when met, the timeline entries that satisfied it.
+    """
+
+    name: str
+    status: CriterionStatus
+    linked_entries: list[TimelineEntry] = []
+
+
+class CaseSummaryResponse(ApiModel):
+    """What GET /personas/{id}/case-summary returns: the full recognised ASAS/SPARTAN
+    criterion set, each marked explicitly met or missing (AC-016, AC-017).
+    """
+
+    criteria: list[CriterionResult]
