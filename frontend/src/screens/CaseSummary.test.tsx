@@ -224,6 +224,57 @@ describe("Case Summary: evidence for and against, each traceable to a source", (
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  it("[AC-040] opens the source timeline entry for a selected evidence item, showing its date, description and provenance tag", async () => {
+    vi.mocked(api.GET).mockImplementation((url) => {
+      if (url === "/personas/{id}/case-summary") {
+        return Promise.resolve(
+          apiOk({
+            riskTier: "High",
+            evidenceFor: [
+              {
+                id: "ev-9",
+                description: "Nine back-pain visits across four years",
+                date: "2022-02-09T00:00:00Z",
+                source: "Insurance claim",
+              },
+            ],
+            evidenceAgainst: [],
+            criteria: [],
+            conflictingLabels: [],
+            suggestedWorkup: [],
+          }),
+        );
+      }
+      if (url === "/personas/{id}/evidence/{evidence_id}/source") {
+        return Promise.resolve(
+          apiOk({
+            date: "2022-02-09T00:00:00Z",
+            description: "Claim M54.50 low back pain, office visit, Riverbend Family Medicine.",
+            provenance: "Insurance claim",
+          }),
+        );
+      }
+      return Promise.resolve(apiError({ detail: "unexpected" }, 404));
+    });
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(screen.getByText("Nine back-pain visits across four years")).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByText("Nine back-pain visits across four years"));
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    });
+    const dialog = screen.getByRole("dialog");
+    expect(
+      screen.getByText("Claim M54.50 low back pain, office visit, Riverbend Family Medicine."),
+    ).toBeInTheDocument();
+    expect(dialog.textContent).toContain("2022-02-09T00:00:00Z");
+    expect(dialog.textContent).toContain("Insurance claim");
+  });
+
   it("[AC-023] shows an error when an evidence item's source cannot be loaded, without hiding the item", async () => {
     vi.mocked(api.GET).mockImplementation((url) => {
       if (url === "/personas/{id}/case-summary") {

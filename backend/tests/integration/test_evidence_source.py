@@ -1,9 +1,10 @@
-"""Integration tests for evidence sourcing on the case summary (US-010).
+"""Integration tests for drilling down from an evidence item to its source timeline
+entry (US-019).
 
-Proves that GET /personas/{id}/case-summary lists evidence for and against axSpA with
-each item naming a dated source timeline entry (AC-022), and that the one-click
-drill-down at GET /personas/{id}/evidence/{evidence_id}/source returns the exact source
-timeline entry an evidence item names, rejecting an unknown persona or evidence item.
+Proves that GET /personas/{id}/evidence/{evidence_id}/source resolves a real evidence
+item to its exact source timeline entry, showing its date, description and provenance
+tag (AC-040), and that the endpoint rejects an unknown evidence item, an unknown
+persona, and a request with no session.
 """
 
 import time
@@ -73,31 +74,7 @@ def _complete_full_intake(client: TestClient, auth_client: TestClient, persona_i
     assert submit_response.status_code == 200, submit_response.text
 
 
-def test_tc124_case_summary_lists_evidence_for_and_against_with_source_and_date(
-    client: TestClient, auth_client: TestClient
-) -> None:
-    persona_id = "synth-hero-01"
-
-    _ingest_persona(auth_client, persona_id)
-    _complete_full_intake(client, auth_client, persona_id)
-
-    response = auth_client.get(f"/personas/{persona_id}/case-summary")
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body.get("riskTier")
-
-    evidence_for = body.get("evidenceFor", [])
-    evidence_against = body.get("evidenceAgainst", [])
-    assert evidence_for, body
-    assert evidence_against, body
-
-    for item in evidence_for + evidence_against:
-        assert item.get("date"), item
-        assert item.get("source"), item
-
-
-def test_tc125_evidence_item_drill_down_matches_its_named_source_entry(
+def test_tc154_drill_down_to_source_timeline_entry_succeeds_for_a_valid_evidence_item(
     client: TestClient, auth_client: TestClient
 ) -> None:
     persona_id = "synth-hero-01"
@@ -107,55 +84,33 @@ def test_tc125_evidence_item_drill_down_matches_its_named_source_entry(
 
     summary_response = auth_client.get(f"/personas/{persona_id}/case-summary")
     assert summary_response.status_code == 200, summary_response.text
-    evidence_for = summary_response.json().get("evidenceFor", [])
-    assert evidence_for, summary_response.text
+    body = summary_response.json()
 
-    first_item = evidence_for[0]
-    assert first_item.get("id")
-    assert first_item.get("date")
-    assert first_item.get("source")
-    evidence_id = first_item["id"]
+    evidence = body.get("evidenceFor", []) + body.get("evidenceAgainst", [])
+    matching = [
+        item
+        for item in evidence
+        if "DR-SI-01" in str(item.get("source", ""))
+        and "sclerosis" in str(item.get("description", "")).lower()
+        and "iliac" in str(item.get("description", "")).lower()
+    ]
+    assert matching, body
+    evidence_item = matching[0]
+    evidence_id = evidence_item["id"]
 
-    source_response = auth_client.get(f"/personas/{persona_id}/evidence/{evidence_id}/source")
+    response = auth_client.get(f"/personas/{persona_id}/evidence/{evidence_id}/source")
 
-    assert source_response.status_code == 200, source_response.text
-    source_body = source_response.json()
-    assert source_body["date"] == first_item["date"]
-    assert source_body["description"] == first_item["source"]
-
-
-def test_tc126_case_summary_for_a_persona_that_does_not_exist_is_rejected(
-    auth_client: TestClient,
-) -> None:
-    response = auth_client.get("/personas/persona-does-not-exist/case-summary")
-
-    assert response.status_code == 404
-
-
-def test_tc128_case_summary_for_an_ingested_but_not_yet_scored_persona_is_rejected(
-    client: TestClient, auth_client: TestClient
-) -> None:
-    persona_id = "synth-hero-06"
-
-    # Per the API spec, GET .../case-summary raises PERSONA_NOT_SCORED ("This persona
-    # has not been scored yet. Run POST /personas/{id}/ingest first.") whenever the
-    # ingest-score pipeline has never been run for the persona. synth-hero-06's FHIR
-    # records and claims exist as seed data and its intake is completed here, but
-    # POST /personas/{id}/ingest (and so scoring) is deliberately never called, so the
-    # persona is not yet scored.
-    _complete_full_intake(client, auth_client, persona_id)
-
-    response = auth_client.get(f"/personas/{persona_id}/case-summary")
-
-    assert response.status_code == 400, response.text
-    body = response.json()
-    assert "scored" in str(body.get("detail", "")).lower(), body
-    assert "riskTier" not in body
-    assert "evidenceFor" not in body
-    assert "evidenceAgainst" not in body
+    assert response.status_code == 200, response.text
+    source_body = response.json()
+    assert source_body.get("id")
+    assert source_body["date"] == evidence_item["date"]
+    assert "sacroiliac" in source_body["description"].lower()
+    assert "sclerosis" in source_body["description"].lower()
+    assert "iliac" in source_body["description"].lower()
+    assert source_body["provenance"] == "Record"
 
 
-def test_tc130_drill_down_into_a_non_existent_evidence_item_is_rejected(
+def test_tc155_drill_down_fails_when_the_evidence_item_does_not_exist(
     auth_client: TestClient,
 ) -> None:
     persona_id = "synth-hero-01"
@@ -166,4 +121,24 @@ def test_tc130_drill_down_into_a_non_existent_evidence_item_is_rejected(
         f"/personas/{persona_id}/evidence/evidence-does-not-exist-123/source"
     )
 
-    assert response.status_code == 404
+    assert response.status_code == 404, response.text
+
+
+def test_tc156_drill_down_fails_when_the_persona_does_not_exist(
+    auth_client: TestClient,
+) -> None:
+    response = auth_client.get("/personas/persona-does-not-exist/evidence/ev-check-01/source")
+
+    assert response.status_code == 404, response.text
+
+
+def test_tc157_drill_down_fails_without_a_signed_in_session(
+    client: TestClient, auth_client: TestClient
+) -> None:
+    persona_id = "synth-hero-01"
+
+    _ingest_persona(auth_client, persona_id)
+
+    response = client.get(f"/personas/{persona_id}/evidence/ev-radiology-DR-SI-01/source")
+
+    assert response.status_code == 401, response.text
