@@ -194,6 +194,24 @@ class EvidenceItem(Base):
     evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class SuggestedWorkupItem(Base):
+    """One suggested workup item shown on a persona's case summary (AC-042): a short
+    name (CRP, ESR, HLA-B27, SI-joint MRI, rheumatology referral) and the reasoning
+    behind suggesting it. Advisory only (AC-043): carries no order, scheduling or
+    billing data. Re-evaluated and replaced each time the case summary is generated
+    for a scored persona outside the Insufficient history state; cleared when the
+    persona is Insufficient history, so none linger from an earlier scoring.
+    """
+
+    __tablename__ = "suggested_workup_items"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, nullable=False)
+    persona_id: Mapped[str] = mapped_column(String(64), ForeignKey("personas.id"), nullable=False)
+    item: Mapped[str] = mapped_column(String(100), nullable=False)
+    reasoning: Mapped[str] = mapped_column(String(500), nullable=False)
+    evaluated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class RiskResult(Base):
     """The model's score for one persona's ingested data (AC-019), produced by the
     most recently trained model artifact and feeding into the combined risk tier.

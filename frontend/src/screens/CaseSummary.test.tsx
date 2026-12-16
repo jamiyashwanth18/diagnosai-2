@@ -488,6 +488,113 @@ describe("Case Summary: conflicting labels", () => {
   });
 });
 
+describe("Case Summary: suggested workup with reasoning", () => {
+  async function openWorkupTab() {
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Suggested workup" })).toBeInTheDocument();
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Suggested workup" }));
+  }
+
+  it("[AC-042] shows the suggested workup with the reasoning behind each item", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [
+          {
+            item: "HLA-B27",
+            reasoning: "Never drawn. A positive result moves this case to a firm referral.",
+          },
+          {
+            item: "MRI sacroiliac joints with STIR",
+            reasoning: "A fresh protocolled study answers the sacroiliitis question directly.",
+          },
+        ],
+      }),
+    );
+
+    renderScreen();
+    await openWorkupTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("HLA-B27")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("Never drawn. A positive result moves this case to a firm referral."),
+    ).toBeInTheDocument();
+    expect(screen.getByText("MRI sacroiliac joints with STIR")).toBeInTheDocument();
+    expect(
+      screen.getByText("A fresh protocolled study answers the sacroiliitis question directly."),
+    ).toBeInTheDocument();
+  });
+
+  it("[AC-043] shows the workup as advisory only, with no ordering, scheduling or billing action", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "High",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [
+          {
+            item: "CRP and ESR",
+            reasoning: "A current pair separates inflammatory from central pain.",
+          },
+        ],
+      }),
+    );
+
+    renderScreen();
+    await openWorkupTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("CRP and ESR")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText("advisory only. nothing here orders, schedules or bills."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /order|schedule|bill/i })).not.toBeInTheDocument();
+  });
+
+  it("[AC-042] shows an empty state when no workup is returned", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Insufficient history",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+
+    renderScreen();
+    await openWorkupTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("No workup is suggested yet")).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-042] shows an error state when the suggested workup cannot be loaded", async () => {
+    vi.mocked(api.GET).mockResolvedValue(apiError({ detail: "Not found" }, 404));
+
+    renderScreen();
+    await openWorkupTab();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("We could not load the suggested workup for this case."),
+      ).toBeInTheDocument();
+    });
+  });
+});
+
 describe("Case Summary: shared case link routing", () => {
   it("[AC-034] opening a shared case link lands on the clinician case view for that patient", async () => {
     vi.mocked(api.GET).mockResolvedValue(apiOk({ criteria: [], riskTier: "Low" }));

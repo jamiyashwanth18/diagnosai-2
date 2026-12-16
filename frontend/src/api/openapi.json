@@ -905,7 +905,7 @@
           },
           "suggestedWorkup": {
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/SuggestedWorkupItem"
             },
             "type": "array",
             "title": "Suggestedworkup",
@@ -926,7 +926,7 @@
           "criteria"
         ],
         "title": "CaseSummaryResponse",
-        "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup.\n\nWhen the tier is Insufficient history (AC-024), what_we_need names the concrete\nitems missing before the patient can be scored confidently, such as completing\nthe intake and supplying older records (AC-025). Empty for any other tier."
+        "description": "What GET /personas/{id}/case-summary returns: the single combined risk tier\n(AC-020), the top evidence for and against it (AC-021), the full recognised\nASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),\nany conflicting labels across sources, and the suggested workup with the\nreasoning behind each item (AC-042), shown for any scored patient who is not in\nthe Insufficient history state and empty otherwise.\n\nWhen the tier is Insufficient history (AC-024), what_we_need names the concrete\nitems missing before the patient can be scored confidently, such as completing\nthe intake and supplying older records (AC-025). Empty for any other tier."
       },
       "ConflictingLabel": {
         "properties": {
@@ -1489,6 +1489,25 @@
         ],
         "title": "SkippedResourceCount",
         "description": "One unsupported FHIR resource type found in the bundle, and how many entries of it."
+      },
+      "SuggestedWorkupItem": {
+        "properties": {
+          "item": {
+            "type": "string",
+            "title": "Item"
+          },
+          "reasoning": {
+            "type": "string",
+            "title": "Reasoning"
+          }
+        },
+        "type": "object",
+        "required": [
+          "item",
+          "reasoning"
+        ],
+        "title": "SuggestedWorkupItem",
+        "description": "One suggested workup item on the case summary (AC-042): a short name (for\nexample CRP, ESR, HLA-B27, SI-joint MRI or rheumatology referral) and the\nreasoning behind suggesting it. Advisory only: it carries no order status,\nappointment or scheduling data and no billing or payment data, and performs no\nordering, scheduling or billing action (AC-043)."
       },
       "TimelineEntry": {
         "properties": {

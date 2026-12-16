@@ -43,6 +43,7 @@ from app.models import (
 )
 from app.models import EvidenceItem as EvidenceItemRow
 from app.models import Session as SessionModel
+from app.models import SuggestedWorkupItem as SuggestedWorkupItemRow
 from app.schemas import (
     CaseSummaryResponse,
     ConflictingLabel,
@@ -63,6 +64,7 @@ from app.schemas import (
     RedeemResponse,
     RiskTier,
     ShareResponse,
+    SuggestedWorkupItem,
     TimelineEntry,
     TrainModelResponse,
     VisitPrepResponse,
@@ -1132,6 +1134,91 @@ def _conflicting_labels(session: Session, persona: Persona) -> list[ConflictingL
     return labels
 
 
+# The suggested workup catalog (AC-042): each item's name, the recognised criterion
+# whose missing status triggers suggesting it (None means it is always suggested for
+# a scored patient outside Insufficient history), and the reasoning text shown with
+# it. Purely descriptive: no order, scheduling or billing data is ever attached
+# (AC-043).
+_WORKUP_CATALOG: list[tuple[str, str | None, str]] = [
+    (
+        "CRP",
+        LABORATORY_EVIDENCE,
+        "Laboratory evidence is missing for this patient; a CRP (C-reactive protein) "
+        "test can help confirm or rule out the inflammatory activity associated with axSpA.",
+    ),
+    (
+        "ESR",
+        LABORATORY_EVIDENCE,
+        "Laboratory evidence is missing for this patient; an ESR (erythrocyte "
+        "sedimentation rate) test can help confirm or rule out ongoing inflammation.",
+    ),
+    (
+        "HLA-B27",
+        LABORATORY_EVIDENCE,
+        "Laboratory evidence is missing for this patient; HLA-B27 testing can help "
+        "confirm or rule out a genetic marker strongly associated with axSpA.",
+    ),
+    (
+        "SI-joint MRI",
+        IMAGING_EVIDENCE,
+        "Imaging evidence is missing or inconclusive for this patient; an SI-joint "
+        "MRI can help confirm or rule out sacroiliitis consistent with axSpA.",
+    ),
+]
+
+# Always suggested for a scored patient outside Insufficient history (AC-042), so a
+# specialist can weigh the full picture, whatever the rules and model signals show.
+_RHEUMATOLOGY_REFERRAL_REASONING = (
+    "A rheumatology referral is suggested so a specialist can weigh the full clinical "
+    "picture and help confirm or rule out axSpA."
+)
+
+
+def suggested_workup(criteria: list[CriterionResult]) -> list[SuggestedWorkupItem]:
+    """The suggested workup list with reasoning for each item (AC-042): CRP, ESR and
+    HLA-B27 when laboratory evidence is missing, an SI-joint MRI when imaging
+    evidence is missing, and a rheumatology referral always, for a scored patient.
+    Every item is advisory only -- a short name and reasoning text, with no order,
+    appointment, scheduling or billing data attached (AC-043).
+    """
+    missing_names = {c.name for c in criteria if c.status == CriterionStatus.MISSING}
+    items = [
+        SuggestedWorkupItem(item=name, reasoning=reasoning)
+        for name, trigger_criterion, reasoning in _WORKUP_CATALOG
+        if trigger_criterion is None or trigger_criterion in missing_names
+    ]
+    items.append(
+        SuggestedWorkupItem(
+            item="Rheumatology referral", reasoning=_RHEUMATOLOGY_REFERRAL_REASONING
+        )
+    )
+    return items
+
+
+def _record_suggested_workup(
+    session: Session, persona: Persona, items: list[SuggestedWorkupItem]
+) -> None:
+    """Persist the freshly computed suggested workup (AC-042), replacing whatever
+    this persona's previous case-summary run had recorded. Cleared entirely when the
+    persona is Insufficient history, so no workup lingers from an earlier scoring.
+    """
+    session.execute(
+        delete(SuggestedWorkupItemRow).where(SuggestedWorkupItemRow.persona_id == persona.id)
+    )
+    now = datetime.now(UTC)
+    for workup_item in items:
+        session.add(
+            SuggestedWorkupItemRow(
+                id=str(uuid4()),
+                persona_id=persona.id,
+                item=workup_item.item,
+                reasoning=workup_item.reasoning,
+                evaluated_at=now,
+            )
+        )
+    session.flush()
+
+
 def _combine_risk_tier(
     *,
     met_criteria_count: int,
@@ -1218,12 +1305,19 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         else []
     )
 
+    # A suggested workup is shown for a scored patient who is not in the Insufficient
+    # history state (AC-042); none is shown otherwise (AC-025's "what we need" covers
+    # that case instead).
+    workup = suggested_workup(criteria) if tier != RiskTier.INSUFFICIENT_HISTORY else []
+    _record_suggested_workup(session, persona, workup)
+
     return CaseSummaryResponse(
         risk_tier=tier,
         evidence_for=evidence_for,
         evidence_against=evidence_against,
         criteria=criteria,
         conflicting_labels=_conflicting_labels(session, persona),
+        suggested_workup=workup,
         what_we_need=what_we_need,
     )
 

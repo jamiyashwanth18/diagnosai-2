@@ -396,6 +396,7 @@ export default function Screen() {
   const [evidenceAgainst, setEvidenceAgainst] = React.useState([]);
   const [whatWeNeed, setWhatWeNeed] = React.useState([]);
   const [conflictingLabels, setConflictingLabels] = React.useState([]);
+  const [suggestedWorkup, setSuggestedWorkup] = React.useState([]);
   const closeRef = React.useRef(null);
 
   const p = PERSONAS.find((x) => x.id === personaId);
@@ -425,6 +426,7 @@ export default function Screen() {
         setEvidenceAgainst([]);
         setWhatWeNeed([]);
         setConflictingLabels([]);
+        setSuggestedWorkup([]);
         return;
       }
       setCriteria(data.criteria);
@@ -433,6 +435,7 @@ export default function Screen() {
       setEvidenceAgainst(data.evidenceAgainst || []);
       setWhatWeNeed(data.whatWeNeed || []);
       setConflictingLabels(data.conflictingLabels || []);
+      setSuggestedWorkup(data.suggestedWorkup || []);
       setCriteriaState("ready");
     })();
     return () => {
@@ -949,14 +952,21 @@ export default function Screen() {
                   <p className="mb-4 mt-1 text-sm" style={{ color: brand.neutralColor }}>
                     advisory only. nothing here orders, schedules or bills.
                   </p>
-                  {p.workup.length ? (
+                  {criteriaState === "error" ? (
+                    <p role="alert" className="text-sm">
+                      We could not load the suggested workup for this case.
+                    </p>
+                  ) : criteriaState === "loading" ? (
+                    <DataList items={[]} state="loading" />
+                  ) : suggestedWorkup.length ? (
                     <DataList
-                      items={p.workup.map((w) => ({
-                        id: w.id,
-                        title: w.name,
-                        subtitle: w.why,
+                      items={suggestedWorkup.map((w, i) => ({
+                        id: String(i),
+                        title: w.item,
+                        subtitle: w.reasoning,
                         badge: "advisory",
                       }))}
+                      state="ready"
                     />
                   ) : (
                     <Empty

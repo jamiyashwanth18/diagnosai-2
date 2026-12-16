@@ -386,7 +386,9 @@ export interface components {
          * @description What GET /personas/{id}/case-summary returns: the single combined risk tier
          *     (AC-020), the top evidence for and against it (AC-021), the full recognised
          *     ASAS/SPARTAN criterion set each marked explicitly met or missing (AC-016, AC-017),
-         *     any conflicting labels across sources, and the suggested workup.
+         *     any conflicting labels across sources, and the suggested workup with the
+         *     reasoning behind each item (AC-042), shown for any scored patient who is not in
+         *     the Insufficient history state and empty otherwise.
          *
          *     When the tier is Insufficient history (AC-024), what_we_need names the concrete
          *     items missing before the patient can be scored confidently, such as completing
@@ -415,7 +417,7 @@ export interface components {
              * Suggestedworkup
              * @default []
              */
-            suggestedWorkup: string[];
+            suggestedWorkup: components["schemas"]["SuggestedWorkupItem"][];
             /**
              * Whatweneed
              * @default []
@@ -708,6 +710,20 @@ export interface components {
             resourceType: string;
             /** Count */
             count: number;
+        };
+        /**
+         * SuggestedWorkupItem
+         * @description One suggested workup item on the case summary (AC-042): a short name (for
+         *     example CRP, ESR, HLA-B27, SI-joint MRI or rheumatology referral) and the
+         *     reasoning behind suggesting it. Advisory only: it carries no order status,
+         *     appointment or scheduling data and no billing or payment data, and performs no
+         *     ordering, scheduling or billing action (AC-043).
+         */
+        SuggestedWorkupItem: {
+            /** Item */
+            item: string;
+            /** Reasoning */
+            reasoning: string;
         };
         /**
          * TimelineEntry
