@@ -5,149 +5,143 @@
 <!-- sdlc:auto:start narrative -->
 ## Overview
 
-### ARCH-OVERVIEW · approved · source: architecture:summary
+### ARCH-001 · approved · source: architecture:summary
 
-DiagnosAI 2 is a synthetic-data-only PoC that ingests FHIR R4 bundles/claims for six axSpA personas, merges them with intake answers into a provenance-tagged timeline, and scores each patient via a rules engine + boosted-tree model + Claude radiology extraction into one risk tier with linked evidence.
+DiagnosAI 2 is a PoC that ingests synthetic FHIR R4 bundles and claims for six axSpA personas, merges them with intake answers into a provenance-tagged timeline, and scores each patient with a combined rules engine, boosted-tree model and Claude-based radiology extraction into one risk tier with source-linked evidence.
 
-Approved architecture v1. Three React 19 SPA surfaces (patient intake/health story, clinician worklist + case summary, side-by-side odyssey replay) call a FastAPI 0.115 backend over Bearer tokens. The ingest-score pipeline runs on a Redis-backed background worker to keep the UI responsive and the ingest-to-summary demo under 60 seconds. Runs entirely on AWS against synthetic-only data (no PHI); structured records/provenance live in PostgreSQL 16, raw bundles/imaging text/exports live in S3.
+Approved architecture, version 1. A React 19 SPA serves three surfaces (patient intake/health story, clinician worklist/case summary, side-by-side odyssey replay) talking to a FastAPI 0.115 backend over Bearer tokens. The multi-step ingest-score pipeline runs on a Redis-backed background worker so the UI stays responsive and the ingest-to-summary demo stays under 60 seconds. Everything runs on AWS against synthetic-only data with no PHI; structured records and provenance links live in PostgreSQL 16, raw bundles/imaging text/QR/case exports live in S3.
 
-**Related:** ARCH-COMP-WEB, ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-COMP-DB, ARCH-COMP-QUEUE, ARCH-COMP-BLOB, ARCH-COMP-LLM
+### ARCH-COMP-web · approved · source: architecture:component:web
 
-### ARCH-COMP-WEB · approved · source: architecture:component:web
+Single React 19 codebase serves the patient intake/health story, clinician worklist/case summary, and odyssey replay surfaces.
 
-React 19 single-page app serving all three user-facing surfaces: patient intake/health story, clinician worklist/case summary, and odyssey replay.
+Mobile-web/desktop SPA with one-question-per-screen patient intake and plain-language health story, risk-sorted clinician worklist with one-page case summary and drill-down, and side-by-side odyssey replay. Reads API base URL from VITE_API_BASE_URL, stores the opaque session token and sends it as Authorization: Bearer. Never shows a risk score or disease name on patient surfaces (NFR-006).
 
-Component: web — React Web SPA (React 19). Serves one-question-per-screen patient intake and plain-language health story, a risk-sorted clinician worklist with one-page case summary and drill-down, and the side-by-side odyssey replay. Reads API base URL from VITE_API_BASE_URL; stores the opaque session token and sends it as Authorization: Bearer. Must never show a risk score or disease name on patient-facing surfaces (per NFR-006, referenced in architecture input but not present in the known requirement-key list).
+**Related:** NFR-006
 
-**Related:** ARCH-COMP-API, ARCH-PATH-AUTH, ARCH-TECH-FRONTEND
+### ARCH-COMP-api · approved · source: architecture:component:api
 
-### ARCH-COMP-API · approved · source: architecture:component:api
+Single FastAPI 0.115 service exposing the full JSON API and enqueuing the pipeline to the worker via Redis.
 
-Single FastAPI service exposing the full JSON API and enqueueing pipeline jobs onto Redis.
+Exposes invite/persona access and server-side opaque-token sessions, ingestion control, timeline, intake save/resume, risk results, evidence, case summary, clinician decisions, post-workup outcomes, sharing and replay data. Enqueues the pipeline onto Redis and hosts the ASAS/SPARTAN rules, model scoring and LLM calls as modules shared with the worker. Holds axSpA criteria, signal codes and tier thresholds in a separated condition configuration (NFR-010).
 
-Component: api — FastAPI Backend (FastAPI 0.115). Exposes invite/persona access and server-side opaque-token sessions, ingestion control, timeline, intake save/resume, risk results, evidence, case summary, clinician decisions, post-workup outcomes, sharing and replay data. Enqueues the pipeline onto Redis; hosts the ASAS/SPARTAN rules, model scoring and LLM calls as modules shared with the worker. Holds axSpA criteria, signal codes and tier thresholds in a separated condition configuration (per NFR-010, referenced in input but not in the known requirement-key list).
+**Related:** NFR-010
 
-**Related:** ARCH-COMP-WEB, ARCH-COMP-WORKER, ARCH-COMP-DB, ARCH-COMP-QUEUE, ARCH-COMP-LLM, ARCH-API-SURFACE
+### ARCH-COMP-worker · approved · source: architecture:component:worker
 
-### ARCH-COMP-WORKER · approved · source: architecture:component:worker
+Background Redis-queue consumer that runs the per-persona ingest-score pipeline end to end.
 
-Background consumer of the Redis queue that runs the full per-persona ingest-score pipeline.
+Runs parse/store FHIR and claims, builds the provenance-tagged timeline, runs ASAS/SPARTAN rules, scores the boosted-tree model, calls Claude over radiology report text, and assembles evidence and the combined tier. Uses the same Python codebase and condition config as the API, so there is no language boundary.
 
-Component: worker — Pipeline Worker (FastAPI 0.115). Parses/stores FHIR and claims, builds the provenance-tagged timeline, runs ASAS/SPARTAN rules, scores the boosted-tree model, calls Claude over radiology report text, and assembles evidence plus the combined tier. Shares the same Python codebase and condition config as the API, so there is no language boundary between API and worker.
+**Related:** ARCH-COMP-api, ARCH-CP-ingest
 
-**Related:** ARCH-COMP-API, ARCH-COMP-DB, ARCH-COMP-QUEUE, ARCH-COMP-LLM, ARCH-COMP-BLOB, ARCH-PATH-INGEST
+### ARCH-COMP-db · approved · source: architecture:component:db
 
-### ARCH-COMP-DB · approved · source: architecture:component:db
+PostgreSQL 16 is the system of record for patients, encounters, claims, timeline, evidence, criteria, decisions and sessions.
 
-PostgreSQL 16 stores all structured domain data and provenance links, with raw FHIR JSON kept alongside normalized fields.
+Stores patients/personas, encounters, claims, lab/observation records, intake answers, timeline entries with provenance tags, evidence links with real foreign keys, criteria results, imaging findings, clinician decisions, workup outcomes, model artifacts metadata, sessions and invites. Keeps raw FHIR bundle JSON alongside normalized scored fields via JSONB.
 
-Component: db — PostgreSQL Database (PostgreSQL 16). Stores patients/personas, encounters, claims, lab/observation records, intake answers, timeline entries with provenance tags, evidence links with real foreign keys, criteria results, imaging findings, clinician decisions, workup outcomes, model artifacts metadata, sessions and invites. Keeps raw FHIR bundle JSON alongside normalized scored fields via JSONB.
+**Related:** ARCH-DATA-001
 
-**Related:** ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-DATA-MODEL, ARCH-TECH-DATABASE
+### ARCH-COMP-queue · approved · source: architecture:component:queue
 
-### ARCH-COMP-QUEUE · approved · source: architecture:component:queue
+Redis 7 message broker decouples the ingest-score pipeline from HTTP requests.
 
-Redis 7 message broker that decouples the ingest-score pipeline from HTTP requests.
+Keeps the UI responsive and the demo run orderly by moving the multi-step ingest-score pipeline off the request path and onto the worker (redis:7-alpine container).
 
-Component: queue — Redis Queue (Redis 7, redis:7-alpine). Keeps the UI responsive by moving the multi-step ingest-score pipeline off the request path and keeps the demo run orderly.
+**Related:** ARCH-CP-ingest
 
-**Related:** ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-PATH-INGEST
+### ARCH-COMP-blob · approved · source: architecture:component:blob
 
-### ARCH-COMP-BLOB · approved · source: architecture:component:blob
+S3 holds the supplied synthetic cohort source files and shareable case/QR exports.
 
-S3 provides durable object storage for the supplied synthetic cohort data and shareable case/QR exports.
+Durable object storage for the supplied synthetic cohort (FHIR R4 bundles, claims files, imaging report text, notes) and shareable case/QR exports.
 
-Component: blob — S3 Object Store (Amazon S3). Stores the supplied synthetic cohort (FHIR R4 bundles, claims files, imaging report text, notes) and shareable case/QR exports.
+### ARCH-COMP-llm · approved · source: architecture:component:llm
 
-**Related:** ARCH-COMP-WORKER, ARCH-COMP-API
+Claude reads sacroiliitis/erosion detail out of synthetic radiology report text as cited evidence.
 
-### ARCH-COMP-LLM · approved · source: architecture:component:llm
+Extracts iliac-side-only sclerosis, erosions present/absent, and bone marrow edema from radiology report text. When no API key is configured, scoring continues and the missing interpretation is reported, never treated as negative (NFR-009).
 
-Anthropic Claude extracts cited sacroiliitis/erosion findings from synthetic radiology report text as evidence input to scoring.
+**Related:** NFR-009
 
-Component: llm — Anthropic Claude API (hosted). Reads sacroiliitis/erosion detail (iliac-side-only sclerosis, erosions present/absent, bone marrow edema) out of synthetic radiology report text as cited evidence. When no API key is configured, scoring continues and the missing interpretation is reported, never treated as negative (per NFR-009, referenced in input but not in the known requirement-key list).
+### ARCH-CP-ingest · approved · source: architecture:critical_path:ingest-to-summary
 
-**Related:** ARCH-COMP-WORKER, ARCH-COMP-API, ARCH-PATH-TIERING
+End-to-end path from an operator loading a persona to a ready case summary, required to complete in under 60 seconds per patient.
 
-### ARCH-PATH-INGEST · approved · source: architecture:critical_path:ingest-to-summary-pipeline
+Operator loads a persona; the API enqueues a pipeline job; the worker parses supported FHIR resources and claims (skipping and reporting unsupported ones), merges them with intake answers into a provenance-tagged timeline with visible gaps, runs ASAS/SPARTAN rules, scores the boosted-tree model, calls Claude over radiology text, assembles evidence and the combined tier, and persists a ready case summary — all under 60 seconds per patient.
 
-End-to-end flow from an operator loading a persona to a ready case summary, required to complete in under 60 seconds per patient.
+**Related:** ARCH-COMP-api, ARCH-COMP-worker, ARCH-COMP-queue, ARCH-COMP-db, ARCH-COMP-blob, ARCH-COMP-llm
 
-Critical path: Operator loads a persona; API enqueues a pipeline job; worker parses supported FHIR resources and claims (skipping and reporting unsupported ones), merges them with intake answers into a provenance-tagged timeline with visible gaps, runs ASAS/SPARTAN rules, scores the boosted-tree model, calls Claude over radiology text, assembles evidence and the combined tier, and persists a ready case summary — all under 60 seconds per patient.
+### ARCH-CP-tiering · approved · source: architecture:critical_path:combined-risk-tiering
 
-**Related:** ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-COMP-QUEUE, ARCH-COMP-LLM, ARCH-PATH-TIERING
+Combines the rules result and model score into one tier with guardrails, producing fully source-linked evidence.
 
-### ARCH-PATH-TIERING · approved · source: architecture:critical_path:combined-risk-tiering
+The engine combines the rules result and model score into one tier, applies look-alike guardrails (counter-evidence keeps the tier below High) and the Insufficient-history floor (never shown as Low), and lists every flag's evidence for and against, each traceable to a source timeline entry.
 
-Combines rules-engine and model outputs into one risk tier with guardrails, then lists source-linked evidence for and against each flag.
+**Related:** ARCH-DATA-001
 
-Critical path: the engine combines the rules result and model score into one tier, applies look-alike guardrails (counter-evidence keeps the tier below High) and the Insufficient-history floor (never shown as Low), and lists every flag's evidence for and against, each traceable to a source timeline entry.
+### ARCH-CP-session · approved · source: architecture:critical_path:invite-or-persona-access-and-session-security
 
-**Related:** ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-COMP-LLM, ARCH-DATA-MODEL
+Invite links and persona picks resolve to an opaque, server-side session token sent as a Bearer header on every call.
 
-### ARCH-PATH-AUTH · approved · source: architecture:critical_path:invite-or-persona-access-and-session-security
+A user opens a clinician invite link or picks a demo persona; the API resolves it to the intended view and issues an opaque session token returned in the response body. The SPA sends it as Authorization: Bearer on every call. Sessions expire after their validity window and sign-out revokes the token server-side; any stored password is bcrypt-hashed.
 
-Invite links or persona picks resolve to an opaque server-side session token, sent as a Bearer token and revocable/expirable.
+**Related:** ARCH-DATA-001
 
-Critical path: a user opens a clinician invite link or picks a demo persona; the API resolves it to the intended view and issues an opaque session token returned in the response body. The SPA sends it as Authorization: Bearer on every call. Sessions expire after their validity window; sign-out revokes the token server-side; any stored password is bcrypt-hashed.
+### ARCH-DATA-001 · approved · source: architecture:entities
 
-**Related:** ARCH-COMP-WEB, ARCH-COMP-API, ARCH-DATA-MODEL
+Relational data model covering personas, source data, timeline/evidence, scoring outputs, clinician actions and access control.
 
-### ARCH-DATA-MODEL · approved · source: architecture:entities
+personas(id, cohort_code, display_name, is_synthetic, simulated_diagnosis_date, ingest_status, created_at); fhir_resources(id, persona_id, resource_type, resource_date, supported, raw_json, s3_key); claims(id, persona_id, claim_date, icd10_code, coded_description); intake_answers(id, persona_id, question_key, answer_value, answered_at); timeline_entries(id, persona_id, entry_date, provenance, description, source_resource_id, source_claim_id, source_intake_id); imaging_findings(id, persona_id, timeline_entry_id, findings, llm_available, cited_text); risk_results(id, persona_id, tier, one_line_reason, model_score, reachable_history_months, what_we_need, scored_at); criteria_results(id, risk_result_id, criterion_key, is_met, supporting_entry_ids); evidence_items(id, risk_result_id, direction, label, source_timeline_entry_id, is_conflicting_label); suggested_workup_items(id, risk_result_id, item_name, reasoning); clinician_decisions(id, persona_id, decision, reason, session_id, created_at); workup_outcomes(id, persona_id, outcome, details, patient_update_text, recorded_at); model_artifacts(id, version, s3_key, feature_list, trained_at); invites(id, persona_id, target_view, token_hash, is_share_link, expires_at); sessions(id, persona_id, role, token_hash, expires_at, revoked_at).
 
-16-entity relational schema covering personas, source data, the provenance timeline, scoring results/evidence, clinician decisions, outcomes, and access control.
+### ARCH-API-001 · approved · source: architecture:endpoints
 
-Entities: personas(id, cohort_code, display_name, is_synthetic, simulated_diagnosis_date, ingest_status, created_at); fhir_resources(id, persona_id, resource_type, resource_date, supported, raw_json, s3_key); claims(id, persona_id, claim_date, icd10_code, coded_description); intake_answers(id, persona_id, question_key, answer_value, answered_at); timeline_entries(id, persona_id, entry_date, provenance, description, source_resource_id, source_claim_id, source_intake_id); imaging_findings(id, persona_id, timeline_entry_id, findings, llm_available, cited_text); risk_results(id, persona_id, tier, one_line_reason, model_score, reachable_history_months, what_we_need, scored_at); criteria_results(id, risk_result_id, criterion_key, is_met, supporting_entry_ids); evidence_items(id, risk_result_id, direction, label, source_timeline_entry_id, is_conflicting_label); suggested_workup_items(id, risk_result_id, item_name, reasoning); clinician_decisions(id, persona_id, decision, reason, session_id, created_at); workup_outcomes(id, persona_id, outcome, details, patient_update_text, recorded_at); model_artifacts(id, version, s3_key, feature_list, trained_at); invites(id, persona_id, target_view, token_hash, is_share_link, expires_at); sessions(id, persona_id, role, token_hash, expires_at, revoked_at). Timeline entries and evidence items carry real foreign keys back to source resources/claims/intake answers for traceability.
+JSON API surface covering auth/session, persona ingest, intake, scoring/evidence, clinician workflow, sharing and replay.
 
-**Related:** ARCH-COMP-DB, ARCH-PATH-INGEST, ARCH-PATH-TIERING
+POST /auth/redeem — redeem invite/persona pick, create session, return opaque token. POST /auth/logout — revoke current session. GET /personas — list demo personas (synth-hero-01..06). POST /personas/{id}/ingest — enqueue ingest-score pipeline. GET /personas/{id}/ingest-summary — counts by resource type, skipped unsupported resources, record- vs claim-sourced entries. GET /personas/{id}/timeline — merged date-ordered timeline with provenance tags and visible gaps. GET /personas/{id}/intake — fetch questions with 'why we ask' text and saved answers, resumable. PUT /personas/{id}/intake/{question_key} — save one answer. POST /personas/{id}/intake/submit — finalize intake, tag answers 'You told us'. POST /model/train — train boosted-tree model on labeled synthetic cohort, produce tabular-only artifact. GET /personas/{id}/case-summary — tier, top evidence for/against with date and source, criteria met/missing, conflicting labels, suggested workup. GET /personas/{id}/evidence/{evidence_id}/source — drill-down to source timeline entry. GET /personas/{id}/visit-prep — patient-facing plain-language timeline story, patterns and questions, no tier/score/disease name. POST /personas/{id}/share — generate shareable link and QR code (no EHR inbox integration). GET /worklist — risk-sorted worklist with tier, one-line reason, reachable-history indicator; Insufficient history never shown as Low. POST /personas/{id}/decision — record clinician decision (agree/disagree/need more info) with reason, retained for tuning. POST /personas/{id}/workup-outcome — record post-workup outcome; negative outcome lowers tier and generates patient update. GET /personas/{id}/patient-update — plain non-alarming post-workup update, no risk score. GET /personas/{id}/odyssey-replay — real vs copilot journey, unconnected facts, lead time vs simulated diagnosis date.
 
-### ARCH-API-SURFACE · approved · source: architecture:endpoints
+**Related:** ARCH-COMP-api
 
-19 JSON endpoints covering auth/session, persona ingest, intake, scoring/evidence, clinician workflow, and patient-safe views.
+### ARCH-DEPLOY-001 · approved · source: architecture:deployment_nodes
 
-Auth/session: POST /auth/redeem (redeem invite or demo persona pick, issue opaque token), POST /auth/logout (revoke session). Personas/ingest: GET /personas, POST /personas/{id}/ingest, GET /personas/{id}/ingest-summary, GET /personas/{id}/timeline. Intake: GET /personas/{id}/intake, PUT /personas/{id}/intake/{question_key}, POST /personas/{id}/intake/submit. Model: POST /model/train. Clinician views: GET /personas/{id}/case-summary, GET /personas/{id}/evidence/{evidence_id}/source, GET /worklist, POST /personas/{id}/decision, POST /personas/{id}/workup-outcome. Patient-safe views: GET /personas/{id}/visit-prep (no tier/score/disease name), GET /personas/{id}/patient-update (no risk score). Sharing/replay: POST /personas/{id}/share, GET /personas/{id}/odyssey-replay.
+All-AWS deployment topology: static SPA on CloudFront/S3, API and worker on ECS Fargate, RDS Postgres, containerized Redis, S3, and the external Claude SaaS API.
 
-**Related:** ARCH-COMP-API, ARCH-PATH-INGEST, ARCH-PATH-TIERING, ARCH-PATH-AUTH
+spa-cdn: S3 static hosting + CloudFront serving the React 19 static build. api-service: ECS Fargate running Python 3.12 / FastAPI 0.115 / Uvicorn. worker-service: ECS Fargate running Python 3.12 / RQ worker (pipeline worker). postgres: Amazon RDS for PostgreSQL 16. redis: Redis container (redis:7-alpine) on ECS. s3-bucket: Amazon S3 object storage. claude-api: Anthropic Claude API, hosted SaaS.
 
-### ARCH-DEPLOY-TOPOLOGY · approved · source: architecture:deployment_nodes
+**Related:** ARCH-COMP-web, ARCH-COMP-api, ARCH-COMP-worker, ARCH-COMP-db, ARCH-COMP-queue, ARCH-COMP-blob, ARCH-COMP-llm
 
-Seven-node AWS deployment: CDN-hosted SPA, two ECS Fargate services, managed RDS Postgres, containerized Redis, S3, and the external Claude SaaS.
+### ARCH-TECH-frontend · approved · source: architecture:tech_decision:frontend
 
-Nodes: spa-cdn (S3 static hosting + CloudFront, React 19 static build); api-service (ECS Fargate, Python 3.12 / FastAPI 0.115 / Uvicorn); worker-service (ECS Fargate, Python 3.12 / RQ worker); postgres (Amazon RDS for PostgreSQL 16); redis (redis:7-alpine container on ECS); s3-bucket (Amazon S3 object storage); claude-api (Anthropic Claude API, hosted SaaS, external).
+React 19 chosen over Vue 3 and Angular for a single shared codebase across all three surfaces.
 
-**Related:** ARCH-COMP-WEB, ARCH-COMP-API, ARCH-COMP-WORKER, ARCH-COMP-DB, ARCH-COMP-QUEUE, ARCH-COMP-BLOB, ARCH-COMP-LLM, ARCH-TECH-CLOUD
+One React 19 codebase delivers the one-question-per-screen mobile-web intake, the clinician worklist/case summary, and the animated odyssey replay, sharing timeline and evidence components between patient and clinician views. Reads VITE_API_BASE_URL and sends Authorization: Bearer on every call. Alternatives considered: Vue 3, Angular.
 
-### ARCH-TECH-FRONTEND · approved · source: architecture:technology_decision:frontend
+**Related:** ARCH-COMP-web
 
-React 19 chosen over Vue 3 and Angular to share timeline/evidence components across all three surfaces in one codebase.
+### ARCH-TECH-backend · approved · source: architecture:tech_decision:backend
 
-Decision: React 19 for the frontend (alternatives considered: Vue 3, Angular). Rationale: one codebase delivers the mobile-web intake, clinician worklist/case summary, and animated odyssey replay, sharing timeline and evidence components between patient and clinician views. Reads VITE_API_BASE_URL and sends Authorization: Bearer on every call.
+FastAPI 0.115 chosen over Flask and Django REST Framework to keep model training, rules, FHIR parsing and Claude calls in one Python service.
 
-**Related:** ARCH-COMP-WEB
+Training the boosted-tree model, running the ASAS/SPARTAN rules, parsing FHIR R4 bundles and calling Claude all live in one FastAPI 0.115 service with no language boundary, serving the JSON the React screens need. The light tabular compute makes the under-60-second ingest-to-summary target comfortable. Alternatives considered: Flask, Django REST Framework.
 
-### ARCH-TECH-BACKEND · approved · source: architecture:technology_decision:backend
+**Related:** ARCH-COMP-api, ARCH-COMP-worker
 
-FastAPI 0.115 chosen over Flask and Django REST Framework to keep model training, rules, FHIR parsing and Claude calls in one Python service with no language boundary.
+### ARCH-TECH-database · approved · source: architecture:tech_decision:database
 
-Decision: FastAPI 0.115 for the backend (alternatives considered: Flask, Django REST Framework). Rationale: all core work (boosted-tree training, ASAS/SPARTAN rules, FHIR R4 parsing, Claude calls) is Python and lives in one service serving the JSON the React screens need; the light tabular compute makes the under-60-second ingest-to-summary target comfortable.
+PostgreSQL 16 chosen over MySQL 8 and MongoDB for real foreign-key traceability plus JSONB for raw bundles.
 
-**Related:** ARCH-COMP-API, ARCH-COMP-WORKER
+Real foreign keys let every flag and timeline item trace back to the exact source record, claim or intake answer; JSONB stores raw FHIR bundles alongside normalized scored fields. No separate search or vector service is needed for this PoC. Alternatives considered: MySQL 8, MongoDB.
 
-### ARCH-TECH-DATABASE · approved · source: architecture:technology_decision:database
+**Related:** ARCH-COMP-db, ARCH-DATA-001
 
-PostgreSQL 16 chosen over MySQL 8 and MongoDB for real foreign-key traceability plus JSONB storage of raw FHIR bundles.
+### ARCH-TECH-cloud · approved · source: architecture:tech_decision:cloud
 
-Decision: PostgreSQL 16 for the database (alternatives considered: MySQL 8, MongoDB). Rationale: real foreign keys let every flag and timeline item trace back to the exact source record, claim or intake answer; JSONB stores raw FHIR bundles alongside normalized scored fields. No separate search or vector service needed for this PoC.
+AWS chosen over Google Cloud and Azure to host all components on synthetic-only data, with headroom for a later real-data phase.
 
-**Related:** ARCH-COMP-DB, ARCH-DATA-MODEL
+One AWS account hosts the FastAPI service (ECS Fargate), PostgreSQL 16 (RDS), Redis (container) and S3 for bundles and exports on synthetic-only data, with no HIPAA/BAA setup now and headroom to sign a BAA and meet SOC 2 in a later real-data phase. Alternatives considered: Google Cloud, Azure.
 
-### ARCH-TECH-CLOUD · approved · source: architecture:technology_decision:cloud
-
-AWS chosen over Google Cloud and Azure to host all services on synthetic-only data, with no HIPAA/BAA needed yet.
-
-Decision: AWS for cloud hosting (alternatives considered: Google Cloud, Azure). Rationale: one AWS account hosts the FastAPI service (ECS Fargate), PostgreSQL 16 (RDS), Redis (container) and S3 for bundles/exports on synthetic-only data; no HIPAA/BAA setup required now, with headroom to sign a BAA and meet SOC 2 in a later real-data phase.
-
-**Related:** ARCH-DEPLOY-TOPOLOGY
+**Related:** ARCH-DEPLOY-001
 <!-- sdlc:auto:end narrative -->
 
 <!-- sdlc:auto:start building-blocks -->

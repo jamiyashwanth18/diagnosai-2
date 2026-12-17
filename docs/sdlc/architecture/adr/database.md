@@ -2,7 +2,7 @@
 # ADR-0003: Use PostgreSQL 16 for Database
 
 Status: Accepted  
-Date: 2026-12-11
+Date: 2026-12-17
 
 ## Context and Problem Statement
 

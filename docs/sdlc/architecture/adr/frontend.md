@@ -2,7 +2,7 @@
 # ADR-0001: Use React 19 for Frontend
 
 Status: Accepted  
-Date: 2026-12-11
+Date: 2026-12-17
 
 ## Context and Problem Statement
 
