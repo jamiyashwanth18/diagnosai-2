@@ -549,6 +549,14 @@ def _configured_llm_api_key() -> str | None:
     return os.getenv(LLM_API_KEY_ENV) or None
 
 
+def _call_imaging_llm(api_key: str, report_text: str) -> dict[str, bool]:
+    """Ask the hosted LLM to read one radiology report's text for sacroiliitis and
+    erosion detail (AC-026), through the app.integrations.anthropic seam: the only
+    place the anthropic package itself is called.
+    """
+    return anthropic.interpret_imaging(report_text)
+
+
 def interpret_persona_imaging(session: Session, persona: Persona) -> list[ImagingFinding]:
     """Interpret every one of the persona's ingested radiology reports with the
     hosted LLM and persist the result linked to that report entry (AC-026). When no
@@ -577,7 +585,7 @@ def interpret_persona_imaging(session: Session, persona: Persona) -> list[Imagin
         cited_text: str | None = None
         if api_key is not None:
             try:
-                findings = anthropic.interpret_imaging(report_text)
+                findings = _call_imaging_llm(api_key, report_text)
                 llm_available = True
                 cited_text = report_text
             except Exception:

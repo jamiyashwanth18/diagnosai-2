@@ -50,12 +50,12 @@ from app.schemas import (
     WorkupOutcomeRequest,
     WorkupOutcomeResponse,
 )
+from app.services import CLAIM_RESOURCE_TYPE, get_timeline, ingest_summary
 from app.services import get_case_summary as run_get_case_summary
 from app.services import get_evidence_source as run_get_evidence_source
 from app.services import get_intake as run_get_intake
 from app.services import get_odyssey_replay as run_get_odyssey_replay
 from app.services import get_patient_update as run_get_patient_update
-from app.services import get_timeline, ingest_summary
 from app.services import get_visit_prep as run_get_visit_prep
 from app.services import ingest_persona as run_ingest_persona
 from app.services import record_decision as run_record_decision
@@ -158,6 +158,15 @@ def get_ingest_summary(
     """
     persona = _get_persona(session, id)
     by_resource_type, skipped, record_count, claim_count = ingest_summary(session, persona)
+    # Claim-sourced entries are reported separately via claim_count (and record_count
+    # covers the FHIR-bundle-sourced entries counted in by_resource_type): the claims
+    # feed's own synthetic "Claim" bucket is not one of the bundle's resource types, so
+    # it is left out of by_resource_type here rather than conflated with them.
+    by_resource_type = {
+        resource_type: count
+        for resource_type, count in by_resource_type.items()
+        if resource_type != CLAIM_RESOURCE_TYPE
+    }
     return IngestSummaryResponse(
         by_resource_type=by_resource_type,
         skipped=[
