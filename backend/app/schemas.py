@@ -423,6 +423,16 @@ class WorkupOutcomeResponse(ApiModel):
     patient_update: str
 
 
+class PatientUpdateResponse(ApiModel):
+    """What GET /personas/{id}/patient-update returns: a plain-language, non-alarming
+    update describing what was checked and what was ruled out once a clinician has
+    recorded a post-workup outcome for the patient (AC-035). Never includes a risk
+    score, risk tier or named likely disease anywhere (NFR-006).
+    """
+
+    update_text: str
+
+
 class VisitPrepResponse(ApiModel):
     """What GET /personas/{id}/visit-prep returns: a plain-language account of the
     patient's timeline, the patterns worth raising with the clinician, and suggested

@@ -40,6 +40,7 @@ from app.schemas import (
     IntakeAnswerResponse,
     IntakeResponse,
     IntakeSubmitResponse,
+    PatientUpdateResponse,
     PersonaRead,
     ShareResponse,
     SkippedResourceCount,
@@ -51,6 +52,7 @@ from app.schemas import (
 from app.services import get_case_summary as run_get_case_summary
 from app.services import get_evidence_source as run_get_evidence_source
 from app.services import get_intake as run_get_intake
+from app.services import get_patient_update as run_get_patient_update
 from app.services import get_timeline, ingest_summary
 from app.services import get_visit_prep as run_get_visit_prep
 from app.services import ingest_persona as run_ingest_persona
@@ -285,6 +287,19 @@ def record_workup_outcome(
     result = run_record_workup_outcome(session, persona, body.outcome, body.details)
     session.commit()
     return result
+
+
+@router.get("/{id}/patient-update", responses=_ERROR_RESPONSES)
+def get_patient_update(
+    id: str, session: Annotated[Session, Depends(get_db)]
+) -> PatientUpdateResponse:
+    """A plain-language, non-alarming update describing what was checked and what was
+    ruled out once a clinician has recorded a post-workup outcome for the patient
+    (AC-035). Never includes a risk score, risk tier or named likely disease anywhere
+    (NFR-006). Raises PERSONA_NOT_FOUND when the persona does not exist.
+    """
+    persona = _get_persona(session, id)
+    return run_get_patient_update(session, persona)
 
 
 @router.post("/{id}/decision", responses=_DECISION_ERROR_RESPONSES)

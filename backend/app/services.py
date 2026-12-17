@@ -60,6 +60,7 @@ from app.schemas import (
     IntakeQuestion,
     IntakeResponse,
     IntakeSubmitResponse,
+    PatientUpdateResponse,
     PersonaId,
     PersonaRead,
     PersonaRole,
@@ -1280,6 +1281,14 @@ _WORKUP_OUTCOME_PATIENT_UPDATE: dict[WorkupOutcomeValue, str] = {
 }
 
 
+# Shown on the patient side (AC-035) before any post-workup outcome has been recorded
+# for the persona. No tier, score or disease name, and no claim either way: just a
+# calm note that there is nothing to show yet.
+_NO_OUTCOME_PATIENT_UPDATE = (
+    "There's no update yet. Your care team will share one here once your workup results are in."
+)
+
+
 def _latest_workup_outcome(session: Session, persona: Persona) -> WorkupOutcome | None:
     """The persona's most recently recorded post-workup outcome, if any (AC-046)."""
     return session.scalars(
@@ -1360,6 +1369,21 @@ def record_workup_outcome(
         outcome=outcome,
         risk_tier=tier,
         patient_update=_WORKUP_OUTCOME_PATIENT_UPDATE[outcome],
+    )
+
+
+def get_patient_update(session: Session, persona: Persona) -> PatientUpdateResponse:
+    """The plain-language, non-alarming update for the patient side (AC-035): what was
+    checked and what was ruled out, built from the persona's most recently recorded
+    post-workup outcome. Never includes a risk score, risk tier or named likely
+    disease anywhere (NFR-006). Before any outcome has been recorded, a calm
+    placeholder is shown instead.
+    """
+    outcome = _latest_workup_outcome(session, persona)
+    if outcome is None:
+        return PatientUpdateResponse(update_text=_NO_OUTCOME_PATIENT_UPDATE)
+    return PatientUpdateResponse(
+        update_text=_WORKUP_OUTCOME_PATIENT_UPDATE[WorkupOutcomeValue(outcome.outcome)]
     )
 
 

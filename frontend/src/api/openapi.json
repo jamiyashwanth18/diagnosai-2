@@ -825,6 +825,60 @@
         }
       }
     },
+    "/personas/{id}/patient-update": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Patient Update",
+        "description": "A plain-language, non-alarming update describing what was checked and what was\nruled out once a clinician has recorded a post-workup outcome for the patient\n(AC-035). Never includes a risk score, risk tier or named likely disease anywhere\n(NFR-006). Raises PERSONA_NOT_FOUND when the persona does not exist.",
+        "operationId": "get_patient_update_personas__id__patient_update_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientUpdateResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/personas/{id}/decision": {
       "post": {
         "tags": [
@@ -1526,6 +1580,20 @@
         ],
         "title": "LogoutResponse",
         "description": "What POST /auth/logout returns once the current session's token is revoked."
+      },
+      "PatientUpdateResponse": {
+        "properties": {
+          "updateText": {
+            "type": "string",
+            "title": "Updatetext"
+          }
+        },
+        "type": "object",
+        "required": [
+          "updateText"
+        ],
+        "title": "PatientUpdateResponse",
+        "description": "What GET /personas/{id}/patient-update returns: a plain-language, non-alarming\nupdate describing what was checked and what was ruled out once a clinician has\nrecorded a post-workup outcome for the patient (AC-035). Never includes a risk\nscore, risk tier or named likely disease anywhere (NFR-006)."
       },
       "PersonaId": {
         "type": "string",
