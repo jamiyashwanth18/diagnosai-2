@@ -791,6 +791,52 @@ describe("Case Summary: post-workup outcome", () => {
     ).toBeInTheDocument();
   });
 
+  it("[AC-056] shows the lowered tier together with a clear, non-alarming update once a flagged look-alike's negative workup outcome is recorded", async () => {
+    vi.mocked(api.GET).mockResolvedValue(
+      apiOk({
+        riskTier: "Moderate",
+        evidenceFor: [],
+        evidenceAgainst: [],
+        criteria: [],
+        conflictingLabels: [],
+        suggestedWorkup: [],
+      }),
+    );
+    vi.mocked(api.POST).mockResolvedValue(
+      apiOk({
+        saved: true,
+        outcome: "negative",
+        riskTier: "Low",
+        patientUpdate:
+          "Your recent tests came back reassuring, and your care team has updated your record.",
+      }),
+    );
+
+    renderScreen();
+
+    await userEvent.click(await screen.findByRole("button", { name: /Decision/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText("now: moderate")).toBeInTheDocument();
+    });
+
+    await userEvent.selectOptions(
+      screen.getByLabelText(/Workup outcome/),
+      "Negative, axSpA ruled out",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Save outcome" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("now: low")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(
+        "Your recent tests came back reassuring, and your care team has updated your record.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("now: moderate")).not.toBeInTheDocument();
+  });
+
   it("[AC-046] shows an error when the post-workup outcome cannot be saved", async () => {
     vi.mocked(api.GET).mockResolvedValue(
       apiOk({

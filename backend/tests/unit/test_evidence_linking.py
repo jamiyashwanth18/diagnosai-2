@@ -190,6 +190,39 @@ def test_ac023_regenerating_the_case_summary_replaces_the_previous_evidence_rows
     assert first_ids != second_ids
 
 
+def test_ac053_uveitis_is_the_top_evidence_joined_to_the_intake_answer(
+    db_session: Session,
+) -> None:
+    """synth-hero-04's back care is invisible in its claims; once intake is
+    completed, scoring flags it with the uveitis Condition entry as the top
+    evidence for axSpA, joined to the family-history intake answer naming it
+    (AC-053).
+    """
+    persona = _persona(db_session, "synth-hero-04")
+    services.train_model(db_session, "v0.1")
+    services.ingest_persona(db_session, persona)
+    services.save_intake_answer(
+        db_session, persona, "morning_stiffness_duration", "More than 60 minutes"
+    )
+    services.save_intake_answer(db_session, persona, "night_pain", "Yes")
+    services.save_intake_answer(db_session, persona, "exercise_response", "Yes")
+    services.save_intake_answer(db_session, persona, "nsaid_response", "Marked relief")
+    services.save_intake_answer(db_session, persona, "alternating_buttock_pain", "Yes")
+    services.save_intake_answer(
+        db_session, persona, "family_history", "Sibling diagnosed with uveitis"
+    )
+    services.save_intake_answer(db_session, persona, "body_map", "Lower back and both buttocks")
+    _add_model_score(db_session, persona, 0.9)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier != services.RiskTier.LOW
+    assert result.evidence_for
+    top = result.evidence_for[0]
+    assert "uveitis" in top.description.lower()
+    assert "family history" in top.description.lower()
+
+
 def test_ac022_case_summary_rejected_before_scoring_when_intake_is_complete(
     db_session: Session,
 ) -> None:

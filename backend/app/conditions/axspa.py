@@ -108,7 +108,11 @@ def conflicting_label_note(label: str) -> str | None:
 
 
 def imaging_finding_description(findings: dict[str, bool]) -> str:
-    """The plain description one interpreted report's findings are shown under."""
+    """The plain description one interpreted report's findings are shown under. When the
+    findings weigh against axSpA (AC-028), the alternative explanation -- osteitis
+    condensans ilii -- is named explicitly rather than left for the reader to infer
+    from the raw findings (AC-052).
+    """
     parts = []
     if findings.get("sacroiliitis"):
         parts.append("sacroiliitis")
@@ -117,4 +121,61 @@ def imaging_finding_description(findings: dict[str, bool]) -> str:
     parts.append("erosions present" if findings.get("erosions_present") else "no erosions")
     if findings.get("bone_marrow_edema"):
         parts.append("bone marrow edema")
-    return ", ".join(parts)
+    description = ", ".join(parts)
+    if imaging_weighs_against_axspa(findings):
+        description += " (favors osteitis condensans ilii over sacroiliitis)"
+    return description
+
+
+# Lab test names the rules engine recognises as laboratory counter-evidence when
+# their result reads as normal/negative (AC-055): a normal CRP or a negative
+# HLA-B27 does not rule out axSpA by itself, but it weighs against it and is shown
+# as such.
+_LAB_NORMAL_COUNTER_EVIDENCE: dict[str, tuple[str, ...]] = {
+    "crp": ("normal", "within normal range", "negative"),
+    "hla-b27": ("negative",),
+    "hla b27": ("negative",),
+}
+
+
+def lab_weighs_against_axspa(code_text: str, value_text: str) -> bool:
+    """A lab result weighs against axSpA (AC-055) when it names a recognised lab
+    (CRP, HLA-B27) and its value reads as normal or negative.
+    """
+    code = code_text.strip().lower()
+    value = value_text.strip().lower()
+    for lab_name, normal_values in _LAB_NORMAL_COUNTER_EVIDENCE.items():
+        if lab_name in code and any(normal in value for normal in normal_values):
+            return True
+    return False
+
+
+def lab_finding_description(code_text: str, value_text: str) -> str:
+    """The plain description one lab counter-evidence item is shown under (AC-055)."""
+    return f"{code_text.strip()}: {value_text.strip()}"
+
+
+def qualifies_nsaid_non_response(value: str) -> bool:
+    """A clearly negative NSAID response (no improvement at all) is listed as
+    counter-evidence against axSpA (AC-055), distinct from simply not meeting the
+    NSAID response criterion.
+    """
+    lowered = value.strip().lower()
+    return "no noticeable improvement" in lowered or "no relief" in lowered
+
+
+NSAID_NON_RESPONSE_DESCRIPTION = "No noticeable improvement with NSAIDs, which weighs against axSpA"
+
+
+def condition_is_uveitis(label: str) -> bool:
+    """True when `label` names uveitis, an extra-articular manifestation associated
+    with axSpA (AC-053) that claims data alone would not surface.
+    """
+    return "uveitis" in label.strip().lower()
+
+
+UVEITIS_EVIDENCE_DESCRIPTION = (
+    "Uveitis recorded in your history, an extra-articular manifestation associated with axSpA"
+)
+
+UVEITIS_INTAKE_JOIN_NOTE = "which lines up with the family history of uveitis you told us about"
