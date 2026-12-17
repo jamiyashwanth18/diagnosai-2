@@ -130,9 +130,9 @@ def test_tc203_oci_look_alike_persona_scores_below_high_with_the_alternative_nam
     # ilii, the same as the configured hosted LLM would in production (AC-052).
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
     monkeypatch.setattr(
-        services,
-        "_call_imaging_llm",
-        lambda api_key, report_text: {
+        services.anthropic,
+        "interpret_imaging",
+        lambda report_text: {
             "sacroiliitis": False,
             "iliac_side_only_sclerosis": True,
             "erosions_present": False,
@@ -272,13 +272,43 @@ def test_tc207_insufficient_data_persona_scores_insufficient_history_never_low(
     assert repeat_body.get("whatWeNeed", []) == what_we_need
 
 
+def _complete_intake_with_poor_nsaid_response(
+    client: TestClient, auth_client: TestClient, persona_id: str
+) -> None:
+    """Like `_complete_full_intake`, but nsaid_response reports no improvement, as
+    TC-209's precondition specifies for synth-hero-05 (nsaid_response = 'No
+    noticeable improvement'), so the lack of NSAID response surfaces as
+    counter-evidence (AC-055)."""
+    redeem_response = client.post("/auth/redeem", json={"personaId": persona_id, "role": "patient"})
+    assert redeem_response.status_code == 200, redeem_response.text
+    assert redeem_response.json()["token"]
+
+    answers = [
+        ("morning_stiffness_duration", "More than 60 minutes"),
+        ("night_pain", "Yes"),
+        ("exercise_response", "Yes"),
+        ("nsaid_response", "No noticeable improvement"),
+        ("alternating_buttock_pain", "Yes"),
+        ("family_history", "Father has axSpA"),
+        ("body_map", "Lower back and both buttocks"),
+    ]
+    for key, value in answers:
+        answer_response = auth_client.put(
+            f"/personas/{persona_id}/intake/{key}", json={"answerValue": value}
+        )
+        assert answer_response.status_code == 200, answer_response.text
+
+    submit_response = auth_client.post(f"/personas/{persona_id}/intake/submit")
+    assert submit_response.status_code == 200, submit_response.text
+
+
 def test_tc209_fibromyalgia_look_alike_persona_scores_at_most_moderate_with_counter_evidence(
     client: TestClient, auth_client: TestClient
 ) -> None:
     persona_id = "synth-hero-05"
 
     _ingest_persona(auth_client, persona_id)
-    _complete_full_intake(client, auth_client, persona_id)
+    _complete_intake_with_poor_nsaid_response(client, auth_client, persona_id)
 
     response = auth_client.get(f"/personas/{persona_id}/case-summary")
 

@@ -130,11 +130,13 @@ def imaging_finding_description(findings: dict[str, bool]) -> str:
 # Lab test names the rules engine recognises as laboratory counter-evidence when
 # their result reads as normal/negative (AC-055): a normal CRP or a negative
 # HLA-B27 does not rule out axSpA by itself, but it weighs against it and is shown
-# as such.
+# as such. A recorded NSAID response reading as no improvement is listed the same
+# way, whether it comes from a chart entry or an intake answer.
 _LAB_NORMAL_COUNTER_EVIDENCE: dict[str, tuple[str, ...]] = {
     "crp": ("normal", "within normal range", "negative"),
     "hla-b27": ("negative",),
     "hla b27": ("negative",),
+    "nsaid": ("no noticeable improvement", "no relief", "no improvement"),
 }
 
 
