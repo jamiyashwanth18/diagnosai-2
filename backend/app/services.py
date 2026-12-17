@@ -31,6 +31,7 @@ from app.errors import (
     SHARE_NOT_READY,
     VISIT_PREP_INTAKE_INCOMPLETE,
 )
+from app.integrations import anthropic
 from app.models import (
     ClinicianDecision,
     CriteriaResult,
@@ -548,26 +549,6 @@ def _configured_llm_api_key() -> str | None:
     return os.getenv(LLM_API_KEY_ENV) or None
 
 
-def _call_imaging_llm(api_key: str, report_text: str) -> dict[str, bool]:
-    """Ask the hosted LLM to read one radiology report's text for sacroiliitis and
-    erosion detail (AC-026).
-    """
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=api_key)
-    message = client.messages.create(
-        # claude-3-5-haiku-latest was retired (2026-02-19); claude-haiku-4-5 is the
-        # current small/cheap model this call needs.
-        model="claude-haiku-4-5-20251001",
-        max_tokens=200,
-        system=axspa.IMAGING_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": report_text}],
-    )
-    raw = "".join(block.text for block in message.content if getattr(block, "type", None) == "text")
-    parsed = json.loads(raw)
-    return {key: bool(parsed.get(key)) for key in axspa.IMAGING_FINDING_KEYS}
-
-
 def interpret_persona_imaging(session: Session, persona: Persona) -> list[ImagingFinding]:
     """Interpret every one of the persona's ingested radiology reports with the
     hosted LLM and persist the result linked to that report entry (AC-026). When no
@@ -596,7 +577,7 @@ def interpret_persona_imaging(session: Session, persona: Persona) -> list[Imagin
         cited_text: str | None = None
         if api_key is not None:
             try:
-                findings = _call_imaging_llm(api_key, report_text)
+                findings = anthropic.interpret_imaging(report_text)
                 llm_available = True
                 cited_text = report_text
             except Exception:
