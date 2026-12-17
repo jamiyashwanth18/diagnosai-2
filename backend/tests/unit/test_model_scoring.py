@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app import services
+from app.integrations import anthropic
 from app.models import FhirResource, ImagingFinding, Persona, RiskResult
 
 
@@ -69,9 +70,9 @@ def test_ac026_llm_interpretation_is_stored_linked_to_its_report_entry(
     persona = _persona(db_session)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
     monkeypatch.setattr(
-        services,
-        "_call_imaging_llm",
-        lambda api_key, report_text: {
+        anthropic,
+        "interpret_imaging",
+        lambda report_text: {
             "sacroiliitis": True,
             "iliac_side_only_sclerosis": False,
             "erosions_present": True,
@@ -121,9 +122,9 @@ def test_ac027_a_configured_key_reports_no_missing_interpretation(
     persona = _persona_03(db_session)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
     monkeypatch.setattr(
-        services,
-        "_call_imaging_llm",
-        lambda api_key, report_text: {
+        anthropic,
+        "interpret_imaging",
+        lambda report_text: {
             "sacroiliitis": False,
             "iliac_side_only_sclerosis": True,
             "erosions_present": False,
@@ -143,9 +144,9 @@ def test_ac028_iliac_side_only_sclerosis_with_no_erosions_weighs_against_axspa(
     persona = _persona_03(db_session)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
     monkeypatch.setattr(
-        services,
-        "_call_imaging_llm",
-        lambda api_key, report_text: {
+        anthropic,
+        "interpret_imaging",
+        lambda report_text: {
             "sacroiliitis": False,
             "iliac_side_only_sclerosis": True,
             "erosions_present": False,
@@ -169,9 +170,9 @@ def test_ac028_erosions_present_does_not_weigh_against_axspa(
     persona = _persona(db_session)
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
     monkeypatch.setattr(
-        services,
-        "_call_imaging_llm",
-        lambda api_key, report_text: {
+        anthropic,
+        "interpret_imaging",
+        lambda report_text: {
             "sacroiliitis": True,
             "iliac_side_only_sclerosis": False,
             "erosions_present": True,

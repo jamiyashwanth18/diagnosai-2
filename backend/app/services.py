@@ -31,6 +31,7 @@ from app.errors import (
     SHARE_NOT_READY,
     VISIT_PREP_INTAKE_INCOMPLETE,
 )
+from app.integrations import anthropic
 from app.models import (
     ClinicianDecision,
     CriteriaResult,
@@ -60,6 +61,8 @@ from app.schemas import (
     IntakeQuestion,
     IntakeResponse,
     IntakeSubmitResponse,
+    OdysseyReplayResponse,
+    PatientUpdateResponse,
     PersonaId,
     PersonaRead,
     PersonaRole,
@@ -548,22 +551,10 @@ def _configured_llm_api_key() -> str | None:
 
 def _call_imaging_llm(api_key: str, report_text: str) -> dict[str, bool]:
     """Ask the hosted LLM to read one radiology report's text for sacroiliitis and
-    erosion detail (AC-026).
+    erosion detail (AC-026), through the app.integrations.anthropic seam: the only
+    place the anthropic package itself is called.
     """
-    import anthropic
-
-    client = anthropic.Anthropic(api_key=api_key)
-    message = client.messages.create(
-        # claude-3-5-haiku-latest was retired (2026-02-19); claude-haiku-4-5 is the
-        # current small/cheap model this call needs.
-        model="claude-haiku-4-5-20251001",
-        max_tokens=200,
-        system=axspa.IMAGING_SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": report_text}],
-    )
-    raw = "".join(block.text for block in message.content if getattr(block, "type", None) == "text")
-    parsed = json.loads(raw)
-    return {key: bool(parsed.get(key)) for key in axspa.IMAGING_FINDING_KEYS}
+    return anthropic.interpret_imaging(report_text)
 
 
 def interpret_persona_imaging(session: Session, persona: Persona) -> list[ImagingFinding]:
@@ -1093,6 +1084,114 @@ def _imaging_evidence_rows(
     return evidence_for, evidence_against
 
 
+def _lab_evidence_against_rows(
+    session: Session, persona: Persona, evaluated_at: datetime
+) -> list[EvidenceItemRow]:
+    """The persona's recorded lab results (CRP, HLA-B27) that read as normal or
+    negative, listed as counter-evidence against axSpA (AC-055), each traceable to
+    the source Observation entry (AC-023).
+    """
+    rows = session.scalars(
+        select(FhirResource).where(
+            FhirResource.persona_id == persona.id, FhirResource.resource_type == "Observation"
+        )
+    ).all()
+    evidence: list[EvidenceItemRow] = []
+    for row in rows:
+        code_text = (row.data.get("code") or {}).get("text") or ""
+        value_text = str(
+            row.data.get("valueString") or (row.data.get("valueQuantity") or {}).get("value") or ""
+        )
+        if not axspa.lab_weighs_against_axspa(code_text, value_text):
+            continue
+        date_value = _record_date(row.data) or datetime.now(UTC)
+        evidence.append(
+            _new_evidence_row(
+                persona,
+                direction="against",
+                description=axspa.lab_finding_description(code_text, value_text),
+                date=date_value,
+                source=_report_source(row),
+                provenance=ProvenanceTag.RECORD.value,
+                evaluated_at=evaluated_at,
+            )
+        )
+    return evidence
+
+
+def _nsaid_non_response_evidence_against(
+    session: Session, persona: Persona, evaluated_at: datetime
+) -> list[EvidenceItemRow]:
+    """A clearly negative NSAID response the patient reported, listed as
+    counter-evidence against axSpA (AC-055), traceable to the intake answer it came
+    from (AC-023).
+    """
+    answer = session.scalars(
+        select(IntakeAnswer).where(
+            IntakeAnswer.persona_id == persona.id, IntakeAnswer.question_key == "nsaid_response"
+        )
+    ).first()
+    if answer is None or not axspa.qualifies_nsaid_non_response(answer.answer_value):
+        return []
+    entry = _intake_timeline_entry("nsaid_response", answer)
+    return [
+        _new_evidence_row(
+            persona,
+            direction="against",
+            description=axspa.NSAID_NON_RESPONSE_DESCRIPTION,
+            date=entry.date,
+            source=entry.description,
+            provenance=entry.provenance.value,
+            evaluated_at=evaluated_at,
+        )
+    ]
+
+
+def _uveitis_evidence_for_rows(
+    session: Session, persona: Persona, evaluated_at: datetime
+) -> list[EvidenceItemRow]:
+    """A uveitis Condition entry -- an extra-articular manifestation associated with
+    axSpA that claims data alone would not surface (AC-053) -- listed as top
+    evidence for axSpA, joined to the patient's family-history intake answer when it
+    also names uveitis.
+    """
+    conditions = session.scalars(
+        select(FhirResource).where(
+            FhirResource.persona_id == persona.id, FhirResource.resource_type == "Condition"
+        )
+    ).all()
+    uveitis_condition = next(
+        (
+            row
+            for row in conditions
+            if axspa.condition_is_uveitis((row.data.get("code") or {}).get("text") or "")
+        ),
+        None,
+    )
+    if uveitis_condition is None:
+        return []
+    family_history = session.scalars(
+        select(IntakeAnswer).where(
+            IntakeAnswer.persona_id == persona.id, IntakeAnswer.question_key == "family_history"
+        )
+    ).first()
+    description = axspa.UVEITIS_EVIDENCE_DESCRIPTION
+    if family_history is not None and axspa.condition_is_uveitis(family_history.answer_value):
+        description = f"{description}, {axspa.UVEITIS_INTAKE_JOIN_NOTE}"
+    date_value = _record_date(uveitis_condition.data) or datetime.now(UTC)
+    return [
+        _new_evidence_row(
+            persona,
+            direction="for",
+            description=description,
+            date=date_value,
+            source=_record_description(uveitis_condition.data),
+            provenance=ProvenanceTag.RECORD.value,
+            evaluated_at=evaluated_at,
+        )
+    ]
+
+
 def _record_evidence_items(
     session: Session,
     persona: Persona,
@@ -1124,13 +1223,18 @@ def _conflicting_labels(session: Session, persona: Persona) -> list[ConflictingL
     rows = session.scalars(
         select(FhirResource).where(
             FhirResource.persona_id == persona.id,
-            FhirResource.resource_type == "Condition",
+            FhirResource.resource_type.in_(["Condition", CLAIM_RESOURCE_TYPE]),
         )
     ).all()
     labels: list[ConflictingLabel] = []
     seen: set[str] = set()
     for row in rows:
-        text = ((row.data.get("code") or {}).get("text") or "").strip()
+        if row.resource_type == "Condition":
+            text = ((row.data.get("code") or {}).get("text") or "").strip()
+        else:
+            # A claims line carries no FHIR Condition.code.text; its coded
+            # description is the closest equivalent to a record label (AC-051).
+            text = (row.data.get("description") or "").strip()
         if not text or text in seen:
             continue
         note = axspa.conflicting_label_note(text)
@@ -1280,6 +1384,14 @@ _WORKUP_OUTCOME_PATIENT_UPDATE: dict[WorkupOutcomeValue, str] = {
 }
 
 
+# Shown on the patient side (AC-035) before any post-workup outcome has been recorded
+# for the persona. No tier, score or disease name, and no claim either way: just a
+# calm note that there is nothing to show yet.
+_NO_OUTCOME_PATIENT_UPDATE = (
+    "There's no update yet. Your care team will share one here once your workup results are in."
+)
+
+
 def _latest_workup_outcome(session: Session, persona: Persona) -> WorkupOutcome | None:
     """The persona's most recently recorded post-workup outcome, if any (AC-046)."""
     return session.scalars(
@@ -1299,6 +1411,17 @@ def _apply_workup_outcome_downgrade(tier: RiskTier, outcome: WorkupOutcome | Non
     return tier
 
 
+def _counter_evidence_present(session: Session, persona: Persona, evaluated_at: datetime) -> bool:
+    """True when the persona carries any counter-evidence against axSpA (AC-021,
+    AC-055): imaging findings favoring a look-alike, a normal/negative lab result, or
+    a clearly negative NSAID response.
+    """
+    _, imaging_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
+    lab_against_rows = _lab_evidence_against_rows(session, persona, evaluated_at)
+    nsaid_against_rows = _nsaid_non_response_evidence_against(session, persona, evaluated_at)
+    return bool(imaging_against_rows or lab_against_rows or nsaid_against_rows)
+
+
 def _current_risk_tier(session: Session, persona: Persona, *, intake_complete: bool) -> RiskTier:
     """The persona's combined risk tier (AC-020), the same computation the case
     summary and worklist use, shared with workup-outcome recording so a freshly
@@ -1309,7 +1432,6 @@ def _current_risk_tier(session: Session, persona: Persona, *, intake_complete: b
     criteria = evaluate_criteria(session, persona)
     met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
     evaluated_at = datetime.now(UTC)
-    _, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
     history_span_days = _reachable_history_span_days(session, persona)
     history_insufficient = (
         history_span_days is not None and history_span_days < MIN_SUFFICIENT_HISTORY_DAYS
@@ -1317,7 +1439,7 @@ def _current_risk_tier(session: Session, persona: Persona, *, intake_complete: b
     return _combine_risk_tier(
         met_criteria_count=met_criteria_count,
         model_score=model_score,
-        counter_evidence_present=bool(evidence_against_rows),
+        counter_evidence_present=_counter_evidence_present(session, persona, evaluated_at),
         intake_complete=intake_complete,
         history_insufficient=history_insufficient,
     )
@@ -1360,6 +1482,21 @@ def record_workup_outcome(
         outcome=outcome,
         risk_tier=tier,
         patient_update=_WORKUP_OUTCOME_PATIENT_UPDATE[outcome],
+    )
+
+
+def get_patient_update(session: Session, persona: Persona) -> PatientUpdateResponse:
+    """The plain-language, non-alarming update for the patient side (AC-035): what was
+    checked and what was ruled out, built from the persona's most recently recorded
+    post-workup outcome. Never includes a risk score, risk tier or named likely
+    disease anywhere (NFR-006). Before any outcome has been recorded, a calm
+    placeholder is shown instead.
+    """
+    outcome = _latest_workup_outcome(session, persona)
+    if outcome is None:
+        return PatientUpdateResponse(update_text=_NO_OUTCOME_PATIENT_UPDATE)
+    return PatientUpdateResponse(
+        update_text=_WORKUP_OUTCOME_PATIENT_UPDATE[WorkupOutcomeValue(outcome.outcome)]
     )
 
 
@@ -1424,9 +1561,14 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
     met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
 
     evaluated_at = datetime.now(UTC)
+    uveitis_for_rows = _uveitis_evidence_for_rows(session, persona, evaluated_at)
     criteria_for_rows = _criteria_evidence_rows(persona, criteria, evaluated_at)
-    imaging_for_rows, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
-    evidence_for_rows = criteria_for_rows + imaging_for_rows
+    imaging_for_rows, imaging_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
+    lab_against_rows = _lab_evidence_against_rows(session, persona, evaluated_at)
+    nsaid_against_rows = _nsaid_non_response_evidence_against(session, persona, evaluated_at)
+    # The uveitis finding, when present, is shown first (AC-053's "top evidence").
+    evidence_for_rows = uveitis_for_rows + criteria_for_rows + imaging_for_rows
+    evidence_against_rows = imaging_against_rows + lab_against_rows + nsaid_against_rows
     _record_evidence_items(session, persona, evidence_for_rows, evidence_against_rows)
     evidence_for = [_to_evidence_item(row) for row in evidence_for_rows]
     evidence_against = [_to_evidence_item(row) for row in evidence_against_rows]
@@ -1471,6 +1613,54 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         what_we_need=what_we_need,
         decision=DecisionValue(latest_decision.decision) if latest_decision else None,
         decision_reason=latest_decision.reason if latest_decision else None,
+    )
+
+
+# A synthetic entry marking the point in the copilot journey where it would have
+# flagged the persona (AC-048, AC-049): not a real timeline_entries row, just the
+# replay's way of showing where the copilot's journey ends early.
+_COPILOT_FLAG_DESCRIPTION = "Copilot flags possible axSpA from the facts available so far"
+
+
+def get_odyssey_replay(session: Session, persona: Persona) -> OdysseyReplayResponse:
+    """The side-by-side odyssey replay (AC-048): the real journey as it actually
+    happened, the copilot journey showing the copilot would have flagged the persona
+    earlier, and the facts from the real journey that accumulated in between but were
+    never connected until the real, later diagnosis. lead_time_days is how much
+    earlier the copilot would have flagged the persona than its simulated diagnosis
+    date (AC-049). Raises PERSONA_NOT_SCORED when the persona has not been scored yet.
+    """
+    if _latest_risk_result(session, persona) is None:
+        raise HTTPException(*PERSONA_NOT_SCORED)
+
+    real_journey = [entry for entry in get_timeline(session, persona) if not entry.is_gap]
+
+    now = datetime.now(UTC)
+    diagnosis_date = persona.simulated_diagnosis_date or (
+        max(entry.date for entry in real_journey) if real_journey else now
+    )
+    flag_date = persona.copilot_flag_date or diagnosis_date
+    lead_time_days = max(0, (diagnosis_date - flag_date).days)
+
+    copilot_journey = [entry for entry in real_journey if entry.date <= flag_date]
+    copilot_journey.append(
+        TimelineEntry(
+            date=flag_date,
+            description=_COPILOT_FLAG_DESCRIPTION,
+            provenance=ProvenanceTag.RECORD,
+        )
+    )
+    copilot_journey.sort(key=lambda entry: entry.date)
+
+    unconnected_facts = [
+        entry for entry in real_journey if flag_date < entry.date <= diagnosis_date
+    ]
+
+    return OdysseyReplayResponse(
+        real_journey=real_journey,
+        copilot_journey=copilot_journey,
+        unconnected_facts=unconnected_facts,
+        lead_time_days=lead_time_days,
     )
 
 
@@ -1549,8 +1739,7 @@ def get_worklist(session: Session) -> WorklistResponse:
         met_criteria_count = sum(1 for c in criteria if c.status == CriterionStatus.MET)
 
         evaluated_at = datetime.now(UTC)
-        _, evidence_against_rows = _imaging_evidence_rows(session, persona, evaluated_at)
-        counter_evidence_present = bool(evidence_against_rows)
+        counter_evidence_present = _counter_evidence_present(session, persona, evaluated_at)
 
         history_span_days = _reachable_history_span_days(session, persona)
         history_insufficient = (

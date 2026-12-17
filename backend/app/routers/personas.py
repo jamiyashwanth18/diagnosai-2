@@ -40,6 +40,8 @@ from app.schemas import (
     IntakeAnswerResponse,
     IntakeResponse,
     IntakeSubmitResponse,
+    OdysseyReplayResponse,
+    PatientUpdateResponse,
     PersonaRead,
     ShareResponse,
     SkippedResourceCount,
@@ -48,10 +50,12 @@ from app.schemas import (
     WorkupOutcomeRequest,
     WorkupOutcomeResponse,
 )
+from app.services import CLAIM_RESOURCE_TYPE, get_timeline, ingest_summary
 from app.services import get_case_summary as run_get_case_summary
 from app.services import get_evidence_source as run_get_evidence_source
 from app.services import get_intake as run_get_intake
-from app.services import get_timeline, ingest_summary
+from app.services import get_odyssey_replay as run_get_odyssey_replay
+from app.services import get_patient_update as run_get_patient_update
 from app.services import get_visit_prep as run_get_visit_prep
 from app.services import ingest_persona as run_ingest_persona
 from app.services import record_decision as run_record_decision
@@ -88,6 +92,11 @@ _VISIT_PREP_ERROR_RESPONSES = {
 }
 
 _CASE_SUMMARY_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    PERSONA_NOT_SCORED.status_code: {"description": PERSONA_NOT_SCORED.detail},
+}
+
+_ODYSSEY_REPLAY_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
     PERSONA_NOT_SCORED.status_code: {"description": PERSONA_NOT_SCORED.detail},
 }
@@ -149,6 +158,15 @@ def get_ingest_summary(
     """
     persona = _get_persona(session, id)
     by_resource_type, skipped, record_count, claim_count = ingest_summary(session, persona)
+    # Claim-sourced entries are reported separately via claim_count (and record_count
+    # covers the FHIR-bundle-sourced entries counted in by_resource_type): the claims
+    # feed's own synthetic "Claim" bucket is not one of the bundle's resource types, so
+    # it is left out of by_resource_type here rather than conflated with them.
+    by_resource_type = {
+        resource_type: count
+        for resource_type, count in by_resource_type.items()
+        if resource_type != CLAIM_RESOURCE_TYPE
+    }
     return IngestSummaryResponse(
         by_resource_type=by_resource_type,
         skipped=[
@@ -230,6 +248,20 @@ def get_case_summary(id: str, session: Annotated[Session, Depends(get_db)]) -> C
     return result
 
 
+@router.get("/{id}/odyssey-replay", responses=_ODYSSEY_REPLAY_ERROR_RESPONSES)
+def get_odyssey_replay(
+    id: str, session: Annotated[Session, Depends(get_db)]
+) -> OdysseyReplayResponse:
+    """Side-by-side replay of the real journey versus the copilot journey, the facts
+    from the real journey that were never connected (AC-048), and the lead time in
+    days between the copilot's earliest flag date and the persona's simulated
+    diagnosis date (AC-049). Raises PERSONA_NOT_SCORED when the persona has not been
+    scored yet.
+    """
+    persona = _get_persona(session, id)
+    return run_get_odyssey_replay(session, persona)
+
+
 @router.get("/{id}/evidence/{evidence_id}/source", responses=_EVIDENCE_SOURCE_ERROR_RESPONSES)
 def get_evidence_source(
     id: str, evidence_id: str, session: Annotated[Session, Depends(get_db)]
@@ -285,6 +317,19 @@ def record_workup_outcome(
     result = run_record_workup_outcome(session, persona, body.outcome, body.details)
     session.commit()
     return result
+
+
+@router.get("/{id}/patient-update", responses=_ERROR_RESPONSES)
+def get_patient_update(
+    id: str, session: Annotated[Session, Depends(get_db)]
+) -> PatientUpdateResponse:
+    """A plain-language, non-alarming update describing what was checked and what was
+    ruled out once a clinician has recorded a post-workup outcome for the patient
+    (AC-035). Never includes a risk score, risk tier or named likely disease anywhere
+    (NFR-006). Raises PERSONA_NOT_FOUND when the persona does not exist.
+    """
+    persona = _get_persona(session, id)
+    return run_get_patient_update(session, persona)
 
 
 @router.post("/{id}/decision", responses=_DECISION_ERROR_RESPONSES)

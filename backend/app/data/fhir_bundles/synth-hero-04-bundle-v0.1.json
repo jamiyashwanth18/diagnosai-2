@@ -1,0 +1,26 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "meta": {
+    "tag": [
+      {"system": "https://dataset.example/synthetic", "code": "SYNTHETIC", "display": "Synthetic data, no real patient"}
+    ]
+  },
+  "entry": [
+    {"resource": {"resourceType": "Patient", "id": "synth-hero-04-patient", "meta": {"tag": [{"code": "SYNTHETIC"}]}, "name": [{"text": "Synthetic Hero Four"}], "gender": "unknown", "birthDate": "1992-09-30"}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-04-encounter-1", "status": "finished", "class": {"code": "AMB"}, "period": {"start": "2022-11-02T09:00:00Z"}}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-04-encounter-2", "status": "finished", "class": {"code": "AMB"}, "period": {"start": "2023-02-14T09:00:00Z"}}},
+    {"resource": {"resourceType": "Encounter", "id": "synth-hero-04-encounter-3", "status": "finished", "class": {"code": "AMB"}, "period": {"start": "2023-05-20T09:00:00Z"}}},
+    {"resource": {"resourceType": "Condition", "id": "COND-UVE-04", "code": {"text": "Uveitis"}, "recordedDate": "2023-02-14"}},
+    {"resource": {"resourceType": "Condition", "id": "synth-hero-04-condition-2", "code": {"text": "Synthetic condition 2"}, "recordedDate": "2022-11-02"}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-04-observation-1", "status": "final", "code": {"text": "Synthetic observation 1"}, "effectiveDateTime": "2022-11-02T09:30:00Z"}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-04-observation-2", "status": "final", "code": {"text": "Synthetic observation 2"}, "effectiveDateTime": "2023-02-14T09:30:00Z"}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-04-observation-3", "status": "final", "code": {"text": "Synthetic observation 3"}, "effectiveDateTime": "2023-03-01T09:30:00Z"}},
+    {"resource": {"resourceType": "Observation", "id": "synth-hero-04-observation-4", "status": "final", "code": {"text": "Synthetic observation 4"}, "effectiveDateTime": "2023-05-20T09:30:00Z"}},
+    {"resource": {"resourceType": "MedicationRequest", "id": "synth-hero-04-medication-1", "status": "active", "intent": "order", "authoredOn": "2023-02-14T10:00:00Z"}},
+    {"resource": {"resourceType": "MedicationRequest", "id": "synth-hero-04-medication-2", "status": "active", "intent": "order", "authoredOn": "2023-05-20T10:00:00Z"}},
+    {"resource": {"resourceType": "Procedure", "id": "synth-hero-04-procedure-1", "status": "completed", "performedDateTime": "2023-02-14T11:00:00Z"}},
+    {"resource": {"resourceType": "DocumentReference", "id": "synth-hero-04-note-1", "status": "current", "type": {"text": "Clinical note 1"}, "date": "2022-11-02T13:00:00Z"}},
+    {"resource": {"resourceType": "DocumentReference", "id": "synth-hero-04-note-2", "status": "current", "type": {"text": "Clinical note 2"}, "date": "2023-05-20T13:00:00Z"}}
+  ]
+}

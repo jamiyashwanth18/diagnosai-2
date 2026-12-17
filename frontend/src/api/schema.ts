@@ -246,6 +246,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/personas/{id}/odyssey-replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Odyssey Replay
+         * @description Side-by-side replay of the real journey versus the copilot journey, the facts
+         *     from the real journey that were never connected (AC-048), and the lead time in
+         *     days between the copilot's earliest flag date and the persona's simulated
+         *     diagnosis date (AC-049). Raises PERSONA_NOT_SCORED when the persona has not been
+         *     scored yet.
+         */
+        get: operations["get_odyssey_replay_personas__id__odyssey_replay_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/personas/{id}/evidence/{evidence_id}/source": {
         parameters: {
             query?: never;
@@ -333,6 +357,29 @@ export interface paths {
          *     (AC-047). Raises PERSONA_NOT_FOUND when the persona does not exist.
          */
         post: operations["record_workup_outcome_personas__id__workup_outcome_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/personas/{id}/patient-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Patient Update
+         * @description A plain-language, non-alarming update describing what was checked and what was
+         *     ruled out once a clinician has recorded a post-workup outcome for the patient
+         *     (AC-035). Never includes a risk score, risk tier or named likely disease anywhere
+         *     (NFR-006). Raises PERSONA_NOT_FOUND when the persona does not exist.
+         */
+        get: operations["get_patient_update_personas__id__patient_update_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -718,6 +765,36 @@ export interface components {
         LogoutResponse: {
             /** Revoked */
             revoked: boolean;
+        };
+        /**
+         * OdysseyReplayResponse
+         * @description What GET /personas/{id}/odyssey-replay returns: the real journey as it actually
+         *     happened and the copilot journey showing when the copilot would have flagged the
+         *     patient, side by side (AC-048); the facts from the real journey that were never
+         *     connected, highlighted for the replay (AC-048); and the lead time in days between
+         *     the copilot's earliest flag date and the persona's simulated diagnosis date
+         *     (AC-049).
+         */
+        OdysseyReplayResponse: {
+            /** Realjourney */
+            realJourney: components["schemas"]["TimelineEntry"][];
+            /** Copilotjourney */
+            copilotJourney: components["schemas"]["TimelineEntry"][];
+            /** Unconnectedfacts */
+            unconnectedFacts: components["schemas"]["TimelineEntry"][];
+            /** Leadtimedays */
+            leadTimeDays: number;
+        };
+        /**
+         * PatientUpdateResponse
+         * @description What GET /personas/{id}/patient-update returns: a plain-language, non-alarming
+         *     update describing what was checked and what was ruled out once a clinician has
+         *     recorded a post-workup outcome for the patient (AC-035). Never includes a risk
+         *     score, risk tier or named likely disease anywhere (NFR-006).
+         */
+        PatientUpdateResponse: {
+            /** Updatetext */
+            updateText: string;
         };
         /**
          * PersonaId
@@ -1433,6 +1510,58 @@ export interface operations {
             };
         };
     };
+    get_odyssey_replay_personas__id__odyssey_replay_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OdysseyReplayResponse"];
+                };
+            };
+            /** @description This persona has not been scored yet. Run POST /personas/{id}/ingest first. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_evidence_source_personas__id__evidence__evidence_id__source_get: {
         parameters: {
             query?: never;
@@ -1605,6 +1734,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkupOutcomeResponse"];
+                };
+            };
+            /** @description Sign in first. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Persona not found. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_patient_update_personas__id__patient_update_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PatientUpdateResponse"];
                 };
             };
             /** @description Sign in first. */

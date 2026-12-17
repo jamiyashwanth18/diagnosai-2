@@ -584,6 +584,63 @@
         }
       }
     },
+    "/personas/{id}/odyssey-replay": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Odyssey Replay",
+        "description": "Side-by-side replay of the real journey versus the copilot journey, the facts\nfrom the real journey that were never connected (AC-048), and the lead time in\ndays between the copilot's earliest flag date and the persona's simulated\ndiagnosis date (AC-049). Raises PERSONA_NOT_SCORED when the persona has not been\nscored yet.",
+        "operationId": "get_odyssey_replay_personas__id__odyssey_replay_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OdysseyReplayResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "400": {
+            "description": "This persona has not been scored yet. Run POST /personas/{id}/ingest first."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/personas/{id}/evidence/{evidence_id}/source": {
       "get": {
         "tags": [
@@ -802,6 +859,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WorkupOutcomeResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/personas/{id}/patient-update": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Patient Update",
+        "description": "A plain-language, non-alarming update describing what was checked and what was\nruled out once a clinician has recorded a post-workup outcome for the patient\n(AC-035). Never includes a risk score, risk tier or named likely disease anywhere\n(NFR-006). Raises PERSONA_NOT_FOUND when the persona does not exist.",
+        "operationId": "get_patient_update_personas__id__patient_update_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientUpdateResponse"
                 }
               }
             }
@@ -1526,6 +1637,58 @@
         ],
         "title": "LogoutResponse",
         "description": "What POST /auth/logout returns once the current session's token is revoked."
+      },
+      "OdysseyReplayResponse": {
+        "properties": {
+          "realJourney": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Realjourney"
+          },
+          "copilotJourney": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Copilotjourney"
+          },
+          "unconnectedFacts": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Unconnectedfacts"
+          },
+          "leadTimeDays": {
+            "type": "integer",
+            "title": "Leadtimedays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "realJourney",
+          "copilotJourney",
+          "unconnectedFacts",
+          "leadTimeDays"
+        ],
+        "title": "OdysseyReplayResponse",
+        "description": "What GET /personas/{id}/odyssey-replay returns: the real journey as it actually\nhappened and the copilot journey showing when the copilot would have flagged the\npatient, side by side (AC-048); the facts from the real journey that were never\nconnected, highlighted for the replay (AC-048); and the lead time in days between\nthe copilot's earliest flag date and the persona's simulated diagnosis date\n(AC-049)."
+      },
+      "PatientUpdateResponse": {
+        "properties": {
+          "updateText": {
+            "type": "string",
+            "title": "Updatetext"
+          }
+        },
+        "type": "object",
+        "required": [
+          "updateText"
+        ],
+        "title": "PatientUpdateResponse",
+        "description": "What GET /personas/{id}/patient-update returns: a plain-language, non-alarming\nupdate describing what was checked and what was ruled out once a clinician has\nrecorded a post-workup outcome for the patient (AC-035). Never includes a risk\nscore, risk tier or named likely disease anywhere (NFR-006)."
       },
       "PersonaId": {
         "type": "string",

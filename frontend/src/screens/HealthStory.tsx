@@ -15,7 +15,7 @@ const TIMELINE_PERSONA_ID = "synth-hero-04";
 
 const { Button, Input, Label, Checkbox, Badge, Avatar, Separator, Tabs, Empty } = UI;
 
-const { Search, Check, X, CheckCircle } = Icons;
+const { Search, Check, X } = Icons;
 
 // Your Health Story - patient view: merged provenance-tagged timeline, visit prep, post-visit update, sharing.
 const INK = "#46412f";
@@ -56,6 +56,8 @@ export default function Screen() {
   const [timelineError, setTimelineError] = React.useState(false);
   const [visitPrep, setVisitPrep] = React.useState(null);
   const [visitPrepError, setVisitPrepError] = React.useState(false);
+  const [patientUpdate, setPatientUpdate] = React.useState(null);
+  const [patientUpdateError, setPatientUpdateError] = React.useState(false);
   const timers = React.useRef([]);
   const panelRef = React.useRef(null);
 
@@ -112,6 +114,31 @@ export default function Screen() {
     const cancel = loadVisitPrep();
     return cancel;
   }, [loadVisitPrep]);
+
+  const loadPatientUpdate = React.useCallback(() => {
+    let cancelled = false;
+    setPatientUpdateError(false);
+    setPatientUpdate(null);
+    (async () => {
+      const { data, error } = await api.GET("/personas/{id}/patient-update", {
+        params: { path: { id: TIMELINE_PERSONA_ID } },
+      });
+      if (cancelled) return;
+      if (error || !data) {
+        setPatientUpdateError(true);
+        return;
+      }
+      setPatientUpdate(data);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  React.useEffect(() => {
+    const cancel = loadPatientUpdate();
+    return cancel;
+  }, [loadPatientUpdate]);
 
   React.useEffect(() => {
     if (!shareOpen) return;
@@ -719,84 +746,60 @@ export default function Screen() {
 
         {tab === "after" && (
           <section aria-labelledby="after-head" className="ds-rise">
-            <div
-              className="rounded-t-[150px] rounded-b-[24px] px-6 pb-8 pt-14 sm:px-12"
-              style={{ backgroundColor: gold(0.16) }}
-            >
-              <p
-                className="text-sm"
-                style={{ color: tint(0.8), fontVariantNumeric: "tabular-nums" }}
-              >
-                recorded 4 Dec 2026
-              </p>
-              <h2
-                id="after-head"
-                className="mt-2 text-2xl italic sm:text-3xl"
-                style={{ fontFamily: brand.fontHeading }}
-              >
-                what your clinician looked at
-              </h2>
-              <p className="mt-4 max-w-[60ch] text-base leading-relaxed">
-                Dr. Priya Raman went through your timeline with you on 2 December and arranged three
-                checks. all three are back now, and she has written down what they showed.
-              </p>
-            </div>
-
-            <ul className="mt-8 space-y-5">
-              {[
-                {
-                  k: "a1",
-                  h: "two blood tests",
-                  b: "one measures inflammation in the body, the other looks for a marker that runs in some families. neither came back raised.",
-                },
-                {
-                  k: "a2",
-                  h: "the MRI of your lower back joints",
-                  b: "a specialist read it again with your whole story in front of them. the swelling it showed is not the pattern they were checking for.",
-                },
-                {
-                  k: "a3",
-                  h: "the eye visit from last year",
-                  b: "the eye clinic notes were requested and added to your story, so they stay with the rest of it.",
-                },
-              ].map((x) => (
-                <li key={x.k} className="flex gap-4">
-                  <CheckCircle
-                    className="mt-1 h-5 w-5 shrink-0"
-                    aria-hidden="true"
-                    style={{ color: INK }}
+            {!patientUpdate && !patientUpdateError && (
+              <ul className="space-y-4" aria-hidden="true">
+                {[0, 1, 2].map((i) => (
+                  <li
+                    key={i}
+                    className="h-4 w-full animate-pulse rounded-full"
+                    style={{ backgroundColor: tint(0.09) }}
                   />
-                  <div>
-                    <p className="text-base font-semibold">{x.h}</p>
-                    <p
-                      className="mt-1 max-w-[58ch] text-base leading-relaxed"
-                      style={{ color: tint(0.86) }}
-                    >
-                      {x.b}
-                    </p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                ))}
+              </ul>
+            )}
 
-            <div className="mt-8 rounded-[24px] px-6 py-6" style={{ backgroundColor: tint(0.06) }}>
-              <h3 className="text-base font-semibold">what happens next</h3>
-              <p className="mt-2 max-w-[58ch] text-base leading-relaxed">
-                one explanation has been set aside, which is useful to know. your back pain is still
-                real and still being worked on: the physical therapy plan continues, and Dr. Raman
-                will see you again in March. keep adding to your symptom answers whenever something
-                changes, it all stays in this story.
-              </p>
-              <Button
-                onClick={() => setTab("story")}
-                className={
-                  "mt-4 rounded-full px-6 py-3 text-base font-semibold ds-soft " + focusable
+            {patientUpdateError && (
+              <Empty
+                title="we could not load your update"
+                description="something went wrong reaching your post-workup update. try again in a moment."
+                action={
+                  <Button
+                    onClick={loadPatientUpdate}
+                    className={"rounded-full px-6 py-3 text-base font-semibold " + focusable}
+                    style={{ backgroundColor: INK, color: CREAM, outlineColor: INK }}
+                  >
+                    try again
+                  </Button>
                 }
-                style={{ backgroundColor: INK, color: CREAM, outlineColor: INK }}
+              />
+            )}
+
+            {patientUpdate && (
+              <div
+                className="rounded-t-[150px] rounded-b-[24px] px-6 pb-8 pt-14 sm:px-12"
+                style={{ backgroundColor: gold(0.16) }}
               >
-                back to my timeline
-              </Button>
-            </div>
+                <h2
+                  id="after-head"
+                  className="mt-2 text-2xl italic sm:text-3xl"
+                  style={{ fontFamily: brand.fontHeading }}
+                >
+                  what your clinician looked at
+                </h2>
+                <p className="mt-4 max-w-[60ch] text-base leading-relaxed">
+                  {patientUpdate.updateText}
+                </p>
+                <Button
+                  onClick={() => setTab("story")}
+                  className={
+                    "mt-6 rounded-full px-6 py-3 text-base font-semibold ds-soft " + focusable
+                  }
+                  style={{ backgroundColor: INK, color: CREAM, outlineColor: INK }}
+                >
+                  back to my timeline
+                </Button>
+              </div>
+            )}
           </section>
         )}
       </div>

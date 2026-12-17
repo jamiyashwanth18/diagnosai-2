@@ -266,3 +266,104 @@ def test_ac041_repeated_evaluation_returns_the_same_conflicting_labels(
     second = services.get_case_summary(db_session, persona)
 
     assert first.conflicting_labels == second.conflicting_labels
+
+
+def test_ac050_strong_signal_persona_is_flagged_high_with_a_full_suggested_workup(
+    db_session: Session,
+) -> None:
+    """synth-hero-01's own supplied bundle (rich records, no counter-evidence) plus a
+    fully positive intake and a strong model score flags it High, with the full
+    suggested workup shown (AC-050).
+    """
+    persona = _persona(db_session, "synth-hero-01")
+    services.ingest_persona_bundle(db_session, persona)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona, 0.9)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier == RiskTier.HIGH
+    assert {item.item for item in result.suggested_workup} == {
+        "CRP",
+        "ESR",
+        "HLA-B27",
+        "SI-joint MRI",
+        "Rheumatology referral",
+    }
+
+
+def test_ac052_osteitis_condensans_ilii_is_named_as_the_alternative(
+    db_session: Session, monkeypatch
+) -> None:
+    """synth-hero-03's own radiology reports read as iliac-side-only sclerosis with
+    no erosions, favoring osteitis condensans ilii over sacroiliitis; the case
+    summary never flags it High and names the alternative explicitly (AC-052).
+    """
+    persona = _persona(db_session, "synth-hero-03")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-llm-key")
+    monkeypatch.setattr(
+        services.anthropic,
+        "interpret_imaging",
+        lambda report_text: {
+            "sacroiliitis": False,
+            "iliac_side_only_sclerosis": True,
+            "erosions_present": False,
+            "bone_marrow_edema": False,
+        },
+    )
+    services.train_model(db_session, "v0.1")
+    services.ingest_persona(db_session, persona)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona, 0.9)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier != RiskTier.HIGH
+    assert result.evidence_for
+    assert result.evidence_against
+    assert any("osteitis condensans ilii" in item.description for item in result.evidence_against)
+
+
+def test_ac051_atypical_persona_scores_moderate_or_high_with_conflicting_labels_named(
+    db_session: Session,
+) -> None:
+    """synth-hero-02 carries a Fibromyalgia Condition and a claims line coded F41.9
+    (Anxiety disorder); scoring names both as conflicting labels alongside a
+    Moderate-or-High tier (AC-051).
+    """
+    persona = _persona(db_session, "synth-hero-02")
+    services.train_model(db_session, "v0.1")
+    services.ingest_persona(db_session, persona)
+    _answer_all_asas_supportive(db_session, persona)
+    _add_model_score(db_session, persona, 0.9)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier in (RiskTier.MODERATE, RiskTier.HIGH)
+    labels = {label.label: label.note for label in result.conflicting_labels}
+    assert labels.get("Fibromyalgia")
+    assert (
+        "enthesitis" in labels["Fibromyalgia"].lower() or "nsaid" in labels["Fibromyalgia"].lower()
+    )
+    assert any("anxiety" in label.lower() for label in labels)
+
+
+def test_ac055_fibromyalgia_lookalike_scores_at_most_moderate_with_lab_and_nsaid_counter_evidence(
+    db_session: Session,
+) -> None:
+    """synth-hero-05 carries a normal CRP and a negative HLA-B27 result, and reports
+    no noticeable NSAID improvement; scoring never flags it High and lists all three
+    as counter-evidence (AC-055).
+    """
+    persona = _persona(db_session, "synth-hero-05")
+    _answer_all_asas_supportive(db_session, persona)
+    services.save_intake_answer(db_session, persona, "nsaid_response", "No noticeable improvement")
+    _add_model_score(db_session, persona, 0.9)
+
+    result = services.get_case_summary(db_session, persona)
+
+    assert result.risk_tier != RiskTier.HIGH
+    descriptions = " ".join(item.description for item in result.evidence_against).lower()
+    assert "crp" in descriptions
+    assert "hla-b27" in descriptions
+    assert "nsaid" in descriptions

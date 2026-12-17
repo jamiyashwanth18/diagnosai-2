@@ -423,6 +423,31 @@ class WorkupOutcomeResponse(ApiModel):
     patient_update: str
 
 
+class PatientUpdateResponse(ApiModel):
+    """What GET /personas/{id}/patient-update returns: a plain-language, non-alarming
+    update describing what was checked and what was ruled out once a clinician has
+    recorded a post-workup outcome for the patient (AC-035). Never includes a risk
+    score, risk tier or named likely disease anywhere (NFR-006).
+    """
+
+    update_text: str
+
+
+class OdysseyReplayResponse(ApiModel):
+    """What GET /personas/{id}/odyssey-replay returns: the real journey as it actually
+    happened and the copilot journey showing when the copilot would have flagged the
+    patient, side by side (AC-048); the facts from the real journey that were never
+    connected, highlighted for the replay (AC-048); and the lead time in days between
+    the copilot's earliest flag date and the persona's simulated diagnosis date
+    (AC-049).
+    """
+
+    real_journey: list[TimelineEntry]
+    copilot_journey: list[TimelineEntry]
+    unconnected_facts: list[TimelineEntry]
+    lead_time_days: int
+
+
 class VisitPrepResponse(ApiModel):
     """What GET /personas/{id}/visit-prep returns: a plain-language account of the
     patient's timeline, the patterns worth raising with the clinician, and suggested

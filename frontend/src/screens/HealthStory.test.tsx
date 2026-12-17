@@ -21,21 +21,28 @@ function renderScreen() {
 
 const EMPTY_VISIT_PREP = apiOk({ timelineStory: "", patternsToRaise: [], questionsToAsk: [] });
 const EMPTY_TIMELINE = apiOk({ entries: [] });
+const EMPTY_PATIENT_UPDATE = apiOk({ updateText: "" });
 
-// Both the timeline and the visit-prep summary are fetched from the same api.GET client,
-// so every stub must branch on which path was requested.
+// The timeline, the visit-prep summary and the patient update are all fetched from the
+// same api.GET client, so every stub must branch on which path was requested.
 function stubApi({
   timeline = EMPTY_TIMELINE,
   visitPrep = EMPTY_VISIT_PREP,
-}: { timeline?: unknown; visitPrep?: unknown } = {}) {
+  patientUpdate = EMPTY_PATIENT_UPDATE,
+}: { timeline?: unknown; visitPrep?: unknown; patientUpdate?: unknown } = {}) {
   vi.mocked(api.GET).mockImplementation((path: string) => {
     if (path === "/personas/{id}/visit-prep") return Promise.resolve(visitPrep as never);
+    if (path === "/personas/{id}/patient-update") return Promise.resolve(patientUpdate as never);
     return Promise.resolve(timeline as never);
   });
 }
 
 async function openPrepTab() {
   fireEvent.click(screen.getByText("prepare for your visit"));
+}
+
+async function openAfterTab() {
+  fireEvent.click(screen.getByText("after your visit"));
 }
 
 beforeEach(() => {
@@ -282,6 +289,62 @@ describe("Your Health Story", () => {
     expect(screen.getByAltText("QR code that opens your shared story")).toHaveAttribute(
       "src",
       "https://diagnosai.health/story/abc123/qr.png",
+    );
+  });
+
+  it("[AC-035] shows the plain-language post-workup update once a clinician has recorded an outcome", async () => {
+    stubApi({
+      patientUpdate: apiOk({
+        updateText:
+          "Your clinician arranged two blood tests and an MRI. All three checks have come back, and the pattern they were checking for was ruled out.",
+      }),
+    });
+
+    renderScreen();
+    await openAfterTab();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Your clinician arranged two blood tests and an MRI. All three checks have come back, and the pattern they were checking for was ruled out.",
+        ),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-035] shows an error state when the post-workup update cannot be loaded", async () => {
+    stubApi({ patientUpdate: apiError({ detail: "Not found" }, 404) });
+
+    renderScreen();
+    await openAfterTab();
+
+    await waitFor(() => {
+      expect(screen.getByText("we could not load your update")).toBeInTheDocument();
+    });
+  });
+
+  it("[AC-035] never shows a risk score or disease name on the post-workup update", async () => {
+    stubApi({
+      patientUpdate: apiOk({
+        updateText:
+          "Your clinician arranged two blood tests and an MRI. All three checks have come back, and the pattern they were checking for was ruled out.",
+      }),
+    });
+
+    renderScreen();
+    await openAfterTab();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "Your clinician arranged two blood tests and an MRI. All three checks have come back, and the pattern they were checking for was ruled out.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    const body = document.body.textContent ?? "";
+    expect(body.toLowerCase()).not.toMatch(
+      /risk score|risk tier|axial spondyloarthritis|ankylosing spondylitis/,
     );
   });
 
