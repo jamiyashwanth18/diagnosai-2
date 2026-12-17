@@ -6,7 +6,7 @@ Date: 2026-12-17
 
 ## Context and Problem Statement
 
-Which Frontend technology does the project use? Decided in architecture v1.
+Which Frontend technology does the project use? Decided in architecture v2.
 
 ## Considered Options
 

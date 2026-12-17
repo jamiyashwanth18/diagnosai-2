@@ -14,7 +14,7 @@ PRD: Diagnostic Odyssey Copilot — axSpA Proof of Concept
 | Document | State |
 |---|---|
 | [Requirements](requirements/README.md) | v1 approved |
-| [Architecture](architecture/README.md) | 18 entries |
+| [Architecture](architecture/README.md) | 17 entries |
 | [Planning](planning/README.md) | 15 entries |
 | [Development](development/README.md) | 0 entries |
 | [Testing](testing/README.md) | 0 entries |
