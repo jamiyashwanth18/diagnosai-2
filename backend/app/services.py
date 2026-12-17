@@ -60,6 +60,7 @@ from app.schemas import (
     IntakeQuestion,
     IntakeResponse,
     IntakeSubmitResponse,
+    OdysseyReplayResponse,
     PatientUpdateResponse,
     PersonaId,
     PersonaRead,
@@ -1495,6 +1496,54 @@ def get_case_summary(session: Session, persona: Persona) -> CaseSummaryResponse:
         what_we_need=what_we_need,
         decision=DecisionValue(latest_decision.decision) if latest_decision else None,
         decision_reason=latest_decision.reason if latest_decision else None,
+    )
+
+
+# A synthetic entry marking the point in the copilot journey where it would have
+# flagged the persona (AC-048, AC-049): not a real timeline_entries row, just the
+# replay's way of showing where the copilot's journey ends early.
+_COPILOT_FLAG_DESCRIPTION = "Copilot flags possible axSpA from the facts available so far"
+
+
+def get_odyssey_replay(session: Session, persona: Persona) -> OdysseyReplayResponse:
+    """The side-by-side odyssey replay (AC-048): the real journey as it actually
+    happened, the copilot journey showing the copilot would have flagged the persona
+    earlier, and the facts from the real journey that accumulated in between but were
+    never connected until the real, later diagnosis. lead_time_days is how much
+    earlier the copilot would have flagged the persona than its simulated diagnosis
+    date (AC-049). Raises PERSONA_NOT_SCORED when the persona has not been scored yet.
+    """
+    if _latest_risk_result(session, persona) is None:
+        raise HTTPException(*PERSONA_NOT_SCORED)
+
+    real_journey = [entry for entry in get_timeline(session, persona) if not entry.is_gap]
+
+    now = datetime.now(UTC)
+    diagnosis_date = persona.simulated_diagnosis_date or (
+        max(entry.date for entry in real_journey) if real_journey else now
+    )
+    flag_date = persona.copilot_flag_date or diagnosis_date
+    lead_time_days = max(0, (diagnosis_date - flag_date).days)
+
+    copilot_journey = [entry for entry in real_journey if entry.date <= flag_date]
+    copilot_journey.append(
+        TimelineEntry(
+            date=flag_date,
+            description=_COPILOT_FLAG_DESCRIPTION,
+            provenance=ProvenanceTag.RECORD,
+        )
+    )
+    copilot_journey.sort(key=lambda entry: entry.date)
+
+    unconnected_facts = [
+        entry for entry in real_journey if flag_date < entry.date <= diagnosis_date
+    ]
+
+    return OdysseyReplayResponse(
+        real_journey=real_journey,
+        copilot_journey=copilot_journey,
+        unconnected_facts=unconnected_facts,
+        lead_time_days=lead_time_days,
     )
 
 

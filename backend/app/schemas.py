@@ -433,6 +433,21 @@ class PatientUpdateResponse(ApiModel):
     update_text: str
 
 
+class OdysseyReplayResponse(ApiModel):
+    """What GET /personas/{id}/odyssey-replay returns: the real journey as it actually
+    happened and the copilot journey showing when the copilot would have flagged the
+    patient, side by side (AC-048); the facts from the real journey that were never
+    connected, highlighted for the replay (AC-048); and the lead time in days between
+    the copilot's earliest flag date and the persona's simulated diagnosis date
+    (AC-049).
+    """
+
+    real_journey: list[TimelineEntry]
+    copilot_journey: list[TimelineEntry]
+    unconnected_facts: list[TimelineEntry]
+    lead_time_days: int
+
+
 class VisitPrepResponse(ApiModel):
     """What GET /personas/{id}/visit-prep returns: a plain-language account of the
     patient's timeline, the patterns worth raising with the clinician, and suggested

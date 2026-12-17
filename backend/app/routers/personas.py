@@ -40,6 +40,7 @@ from app.schemas import (
     IntakeAnswerResponse,
     IntakeResponse,
     IntakeSubmitResponse,
+    OdysseyReplayResponse,
     PatientUpdateResponse,
     PersonaRead,
     ShareResponse,
@@ -52,6 +53,7 @@ from app.schemas import (
 from app.services import get_case_summary as run_get_case_summary
 from app.services import get_evidence_source as run_get_evidence_source
 from app.services import get_intake as run_get_intake
+from app.services import get_odyssey_replay as run_get_odyssey_replay
 from app.services import get_patient_update as run_get_patient_update
 from app.services import get_timeline, ingest_summary
 from app.services import get_visit_prep as run_get_visit_prep
@@ -90,6 +92,11 @@ _VISIT_PREP_ERROR_RESPONSES = {
 }
 
 _CASE_SUMMARY_ERROR_RESPONSES = {
+    **_ERROR_RESPONSES,
+    PERSONA_NOT_SCORED.status_code: {"description": PERSONA_NOT_SCORED.detail},
+}
+
+_ODYSSEY_REPLAY_ERROR_RESPONSES = {
     **_ERROR_RESPONSES,
     PERSONA_NOT_SCORED.status_code: {"description": PERSONA_NOT_SCORED.detail},
 }
@@ -230,6 +237,20 @@ def get_case_summary(id: str, session: Annotated[Session, Depends(get_db)]) -> C
     result = run_get_case_summary(session, persona)
     session.commit()
     return result
+
+
+@router.get("/{id}/odyssey-replay", responses=_ODYSSEY_REPLAY_ERROR_RESPONSES)
+def get_odyssey_replay(
+    id: str, session: Annotated[Session, Depends(get_db)]
+) -> OdysseyReplayResponse:
+    """Side-by-side replay of the real journey versus the copilot journey, the facts
+    from the real journey that were never connected (AC-048), and the lead time in
+    days between the copilot's earliest flag date and the persona's simulated
+    diagnosis date (AC-049). Raises PERSONA_NOT_SCORED when the persona has not been
+    scored yet.
+    """
+    persona = _get_persona(session, id)
+    return run_get_odyssey_replay(session, persona)
 
 
 @router.get("/{id}/evidence/{evidence_id}/source", responses=_EVIDENCE_SOURCE_ERROR_RESPONSES)

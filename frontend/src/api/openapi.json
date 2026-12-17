@@ -584,6 +584,63 @@
         }
       }
     },
+    "/personas/{id}/odyssey-replay": {
+      "get": {
+        "tags": [
+          "Personas"
+        ],
+        "summary": "Get Odyssey Replay",
+        "description": "Side-by-side replay of the real journey versus the copilot journey, the facts\nfrom the real journey that were never connected (AC-048), and the lead time in\ndays between the copilot's earliest flag date and the persona's simulated\ndiagnosis date (AC-049). Raises PERSONA_NOT_SCORED when the persona has not been\nscored yet.",
+        "operationId": "get_odyssey_replay_personas__id__odyssey_replay_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OdysseyReplayResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first."
+          },
+          "404": {
+            "description": "Persona not found."
+          },
+          "400": {
+            "description": "This persona has not been scored yet. Run POST /personas/{id}/ingest first."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/personas/{id}/evidence/{evidence_id}/source": {
       "get": {
         "tags": [
@@ -1580,6 +1637,44 @@
         ],
         "title": "LogoutResponse",
         "description": "What POST /auth/logout returns once the current session's token is revoked."
+      },
+      "OdysseyReplayResponse": {
+        "properties": {
+          "realJourney": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Realjourney"
+          },
+          "copilotJourney": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Copilotjourney"
+          },
+          "unconnectedFacts": {
+            "items": {
+              "$ref": "#/components/schemas/TimelineEntry"
+            },
+            "type": "array",
+            "title": "Unconnectedfacts"
+          },
+          "leadTimeDays": {
+            "type": "integer",
+            "title": "Leadtimedays"
+          }
+        },
+        "type": "object",
+        "required": [
+          "realJourney",
+          "copilotJourney",
+          "unconnectedFacts",
+          "leadTimeDays"
+        ],
+        "title": "OdysseyReplayResponse",
+        "description": "What GET /personas/{id}/odyssey-replay returns: the real journey as it actually\nhappened and the copilot journey showing when the copilot would have flagged the\npatient, side by side (AC-048); the facts from the real journey that were never\nconnected, highlighted for the replay (AC-048); and the lead time in days between\nthe copilot's earliest flag date and the persona's simulated diagnosis date\n(AC-049)."
       },
       "PatientUpdateResponse": {
         "properties": {

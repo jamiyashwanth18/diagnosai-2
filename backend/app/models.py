@@ -43,6 +43,16 @@ class Persona(Base):
     records_reachable_from: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # The demo's simulated date this persona was actually diagnosed (AC-048, AC-049).
+    # Null for a persona the odyssey replay has no simulated diagnosis for.
+    simulated_diagnosis_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # The simulated date the copilot would have flagged this persona, earlier than
+    # simulated_diagnosis_date (AC-049). Null alongside simulated_diagnosis_date.
+    copilot_flag_date: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     resources: Mapped[list["FhirResource"]] = relationship(
         back_populates="persona", cascade="all, delete-orphan"

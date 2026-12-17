@@ -7,12 +7,14 @@ these tests exercise the same data the integration tests poll against.
 
 from datetime import UTC, datetime
 
+import pytest
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app import services
 from app.models import Persona
 from app.schemas import ProvenanceTag
-from app.services import get_timeline
+from app.services import get_odyssey_replay, get_timeline
 
 
 def _persona(db_session: Session, persona_id: str) -> Persona:
@@ -120,3 +122,52 @@ def test_ac015_completed_intake_answers_appear_on_the_timeline_tagged_you_told_u
     for entry in you_told_us_entries:
         assert entry.date is not None
         assert entry.description
+
+
+def test_ac048_replay_shows_real_and_copilot_journeys_with_unconnected_facts(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session, "synth-hero-03")
+    _ingest(db_session, persona)
+
+    replay = get_odyssey_replay(db_session, persona)
+
+    assert replay.real_journey
+    assert replay.copilot_journey
+    # The copilot journey ends with its own flag entry, dated at the copilot's flag
+    # date, earlier than the real journey's last entry.
+    assert replay.copilot_journey[-1].date == datetime(2024, 3, 1, tzinfo=UTC)
+    assert replay.unconnected_facts
+
+
+def test_ac049_lead_time_is_the_gap_to_the_simulated_diagnosis_date(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session, "synth-hero-03")
+    _ingest(db_session, persona)
+
+    replay = get_odyssey_replay(db_session, persona)
+
+    assert replay.lead_time_days == 106
+
+
+def test_ac049_lead_time_is_computed_per_persona_not_a_fixed_value(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session, "synth-hero-05")
+    _ingest(db_session, persona)
+
+    replay = get_odyssey_replay(db_session, persona)
+
+    assert replay.lead_time_days == 45
+
+
+def test_replay_raises_persona_not_scored_before_the_persona_has_been_scored(
+    db_session: Session,
+) -> None:
+    persona = _persona(db_session, "synth-hero-03")
+
+    with pytest.raises(HTTPException) as exc_info:
+        get_odyssey_replay(db_session, persona)
+
+    assert exc_info.value.status_code == 400
