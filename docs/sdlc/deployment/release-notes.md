@@ -3,6 +3,20 @@
 > Maintained by QuorQ AI SDLC. Text between `sdlc:auto` markers is regenerated; anything outside them is yours and is kept.
 
 <!-- sdlc:auto:start releases -->
+## cd3c7c8caf76 — 2026-12-17
+
+**Commit:** `cd3c7c8`
+
+**Delivered:**
+- US-016: Show the patient a plain, non-alarming post-workup update
+- US-019: Drill down from any evidence item to its source timeline entry in one click
+- US-020: Surface conflicting record labels on the case summary
+- US-021: Show a suggested workup with reasoning
+- US-022: Capture a clinician decision with a reason
+- US-023: Capture a post-workup outcome and adjust the tier
+- US-024: Watch a side-by-side odyssey replay with lead time
+- US-025: Handle all seven scripted journeys correctly
+
 ## 371fd8a9c180 — 2026-12-16
 
 **Commit:** `371fd8a`
